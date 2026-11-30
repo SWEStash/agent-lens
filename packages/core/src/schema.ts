@@ -19,7 +19,7 @@
  * Bump SCHEMA_VERSION on any DDL change.
  */
 
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 
 /**
  * Refresh the query planner's statistics. Run by ingest after every write pass. Without
@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   project_id        TEXT REFERENCES projects(id),
   slug              TEXT,
   ai_title          TEXT,
+  prompt_title      TEXT,               -- a name derived from the session's first prompt, for when the agent wrote no ai_title/slug; derived in rebuildDerived
   cli_version       TEXT,
   entrypoint        TEXT,
   git_branch        TEXT,

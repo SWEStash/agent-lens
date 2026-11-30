@@ -5,7 +5,7 @@ import type { Finding, FileChangeRow, EventNode, Classification, ClassificationS
 import { tableExists, queryAll, queryGet, pushGrouped, metaJoin, metaProjection } from "../sql-util.js";
 import type { ToolCallProjection, ClassificationProjectionRow, EventProjectionRow, EventUsageRow, FindingProjectionRow, SessionChildRow, SessionParentRow, ToolResultRow } from "../rows.js";
 import { sessionUsage, usageBySession, splitOf, tokensOf, costOf, unpricedOf } from "../usage.js";
-import { type DB, SESSION_MODELS_SQL, displayTitle, permissionCols, safeJson, withPermission, type PermissionColumns } from "./common.js";
+import { type DB, SESSION_MODELS_SQL, displayTitle, permissionCols, promptTitleCol, sessionTitle, safeJson, withPermission, type PermissionColumns } from "./common.js";
 
 /** The session's tool calls, with any spilled full output attached.
  *
@@ -211,26 +211,28 @@ function loadParent(db: DB, session: SessionRow): SessionParent | null {
   if (!session.parent_session_id) return null;
   const p = queryGet<SessionParentRow>(
     db,
-    `SELECT ps.id, ps.ai_title, ps.slug, t.seq AS turn_seq
+    `SELECT ps.id, ps.ai_title, ps.slug, ${promptTitleCol(db, "ps")} AS prompt_title, t.seq AS turn_seq
      FROM sessions ps LEFT JOIN turns t ON t.id = ?
      WHERE ps.id = ?`,
     session.parent_turn_id,
     session.parent_session_id,
   );
-  return p ? { id: p.id, title: displayTitle(p.ai_title, p.slug), turn_seq: p.turn_seq ?? null } : null;
+  return p ? { id: p.id, title: displayTitle(p.ai_title, p.slug, p.prompt_title), turn_seq: p.turn_seq ?? null } : null;
 }
 
 /** Continuation links (ADR-038), both ways. A store older than schema v16 has no such column, which
  * shows as the key missing from `SELECT s.*`; it then has no links rather than a failed query. */
 function loadContinuations(db: DB, session: SessionRow): { continued_from: SessionLink | null; continued_in: SessionLink[] } {
   if (!("continued_from_session_id" in session)) return { continued_from: null, continued_in: [] };
-  const link = (r: { id: string; ai_title: string | null; slug: string | null }): SessionLink => ({ id: r.id, title: displayTitle(r.ai_title, r.slug) });
+  type LinkRow = { id: string; ai_title: string | null; slug: string | null; prompt_title: string | null };
+  const link = (r: LinkRow): SessionLink => ({ id: r.id, title: displayTitle(r.ai_title, r.slug, r.prompt_title) });
+  const cols = `id, ai_title, slug, ${promptTitleCol(db, "sessions")} AS prompt_title`;
   const from = session.continued_from_session_id
-    ? queryGet<{ id: string; ai_title: string | null; slug: string | null }>(db, "SELECT id, ai_title, slug FROM sessions WHERE id = ?", session.continued_from_session_id)
+    ? queryGet<LinkRow>(db, `SELECT ${cols} FROM sessions WHERE id = ?`, session.continued_from_session_id)
     : undefined;
-  const into = queryAll<{ id: string; ai_title: string | null; slug: string | null }>(
+  const into = queryAll<LinkRow>(
     db,
-    "SELECT id, ai_title, slug FROM sessions WHERE continued_from_session_id = ? ORDER BY started_at, id",
+    `SELECT ${cols} FROM sessions WHERE continued_from_session_id = ? ORDER BY started_at, id`,
     session.id,
   );
   return { continued_from: from ? link(from) : null, continued_in: into.map(link) };
@@ -246,7 +248,7 @@ function loadChildren(db: DB, id: string): SessionChild[] {
   const hasMeta = tableExists(db, "session_meta");
   const children = queryAll<SessionChildRow>(
     db,
-    `SELECT s.id, s.ai_title, s.slug, s.turn_count, s.started_at, s.workflow_run_id,
+    `SELECT s.id, s.ai_title, s.slug, ${promptTitleCol(db, "s")} AS prompt_title, s.turn_count, s.started_at, s.workflow_run_id,
             ${SESSION_MODELS_SQL}
             ${metaProjection(hasMeta)}
      FROM sessions s ${metaJoin(hasMeta)}
@@ -254,9 +256,9 @@ function loadChildren(db: DB, id: string): SessionChild[] {
     id,
   );
   const usage = usageBySession(db, children.map((ch) => ch.id));
-  return children.map(({ ai_title, slug, ...ch }) => {
+  return children.map(({ ai_title, slug, prompt_title, ...ch }) => {
     const u = usage.get(ch.id) ?? [];
-    return { ...ch, title: displayTitle(ai_title, slug), tokens: tokensOf(splitOf(u)), cost: costOf(u) };
+    return { ...ch, ...sessionTitle({ ai_title, slug, prompt_title }), tokens: tokensOf(splitOf(u)), cost: costOf(u) };
   });
 }
 
@@ -344,7 +346,7 @@ function withSessionTotals(
     token_split: split,
     cost: costOf(usage),
     unpriced_models: unpricedOf(usage),
-    title: displayTitle(session.ai_title, session.slug),
+    ...sessionTitle(session),
     tool_call_count: toolRows.length,
     tool_error_count,
     tool_rejection_count,

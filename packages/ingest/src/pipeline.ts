@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import type { StatementSync } from "node:sqlite";
 import { packRaw, runNamed, transaction, type PrRef, type SourceAdapter, type SourceFile, type TurnRow } from "@agent-lens/core";
-import { isCommandResultCarrier } from "@agent-lens/transcript-format";
+import { isCommandResultCarrier, promptTitle } from "@agent-lens/transcript-format";
 import { projectId, sessionCwd } from "./canonicalize.js";
 import { type DB } from "./db.js";
 import { createDirtySet } from "./dirtyset.js";
@@ -151,6 +151,23 @@ function durationMs(start: string | null, end: string | null): number | null {
   return Math.max(0, b - a);
 }
 
+/** A name for the session from its prompts, for when the agent wrote no title: the first prompt,
+ * skipping slash commands with no arguments (a session that opened with `/model` and then asked a
+ * question is named by the question; one started as `/work 42 background` is named by that). Only
+ * bare commands → the first of them. */
+export function sessionPromptTitle(turns: TurnRow[], rows: Array<{ uuid: string; text: string | null }>): string | null {
+  const text = new Map(rows.map((r) => [r.uuid, r.text]));
+  let firstBare: string | null = null;
+  for (const t of turns) {
+    const body = t.user_event_uuid ? text.get(t.user_event_uuid) : null;
+    const p = body ? promptTitle(body) : null;
+    if (!p) continue;
+    if (!p.bare) return p.title;
+    firstBare ??= p.title;
+  }
+  return firstBare;
+}
+
 /** Whether an event opens a turn. A turn starts at a user prompt with real text. Sidechain (subagent)
  * sessions are entirely sidechain — verified no file mixes main+sidechain events — so their task
  * prompt starts a turn too; we don't filter on is_sidechain here. Tool-result carrier messages have
@@ -281,12 +298,15 @@ function rebuildTurns(db: DB, scope: Scope, sessionIds: Array<{ id: string }>): 
      VALUES (@id, @session_id, @seq, @user_event_uuid, @prompt_preview, @model, @started_at, @ended_at, @duration_ms)`,
   );
   const updEventTurn = db.prepare("UPDATE events SET turn_id = ? WHERE uuid = ?");
+  const updPromptTitle = db.prepare("UPDATE sessions SET prompt_title = ? WHERE id = ? AND prompt_title IS NOT ?");
 
   const tx = transaction(db, () => {
     for (const { id } of sessionIds) {
       const rows = selEvents.all(id) as unknown as Array<TurnEventRow & { turn_id: string | null }>;
       const { turns, eventTurn } = buildTurns(id, rows);
       for (const t of turns) runNamed(insTurn, t);
+      const title = sessionPromptTitle(turns, rows);
+      updPromptTitle.run(title, id, title);
       // An events row is a few KB and setting turn_id resizes it, so each write rewrites the row.
       // Most already hold the right id (--full inserts one, an earlier run set it): skip those.
       for (const r of rows) {

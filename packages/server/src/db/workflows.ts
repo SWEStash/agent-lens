@@ -4,7 +4,7 @@ import type { WorkflowAgent, WorkflowCompletion, WorkflowDetail, WorkflowRunResu
 import { tableExists, queryAll, queryGet, metaJoin, metaProjection } from "../sql-util.js";
 import type { WorkflowAgentRow, WorkflowLaunchRow, WorkflowResultRow } from "../rows.js";
 import { usageBySession, splitOf, tokensOf, costOf } from "../usage.js";
-import { type DB, SESSION_MODELS_SQL, displayTitle, safeJson } from "./common.js";
+import { type DB, SESSION_MODELS_SQL, displayTitle, promptTitleCol, safeJson } from "./common.js";
 
 /** Subagent sessions in this run (same projection as getSession's children, plus the wall-clock fields
  * so the page can show each agent's span and a run-level min/max), with the run's token/cost/span
@@ -14,7 +14,7 @@ function loadAgents(db: DB, runId: string): { agents: WorkflowAgent[]; stats: Wo
   const hasMeta = tableExists(db, "session_meta");
   const agentRows = queryAll<WorkflowAgentRow>(
     db,
-    `SELECT s.id, s.ai_title, s.slug, s.turn_count, s.started_at, s.ended_at, s.duration_ms,
+    `SELECT s.id, s.ai_title, s.slug, ${promptTitleCol(db, "s")} AS prompt_title, s.turn_count, s.started_at, s.ended_at, s.duration_ms,
             ${SESSION_MODELS_SQL}
             ${metaProjection(hasMeta)}
      FROM sessions s ${metaJoin(hasMeta)}
@@ -27,9 +27,9 @@ function loadAgents(db: DB, runId: string): { agents: WorkflowAgent[]; stats: Wo
   let started_at: string | null = null;
   let ended_at: string | null = null;
   const usage = usageBySession(db, agentRows.map((r) => r.id));
-  const agents: WorkflowAgent[] = agentRows.map(({ ai_title, slug, ...r }) => {
+  const agents: WorkflowAgent[] = agentRows.map(({ ai_title, slug, prompt_title, ...r }) => {
     const u = usage.get(r.id) ?? [];
-    const a = { ...r, title: displayTitle(ai_title, slug), tokens: tokensOf(splitOf(u)), cost: costOf(u) };
+    const a = { ...r, title: displayTitle(ai_title, slug, prompt_title), tokens: tokensOf(splitOf(u)), cost: costOf(u) };
     total_tokens += a.tokens;
     total_cost += a.cost;
     if (a.started_at && (!started_at || a.started_at < started_at)) started_at = a.started_at;
@@ -132,7 +132,7 @@ export function getWorkflow(db: DB, runId: string): WorkflowDetail | null {
     `SELECT tc.id AS tool_use_id, tc.workflow_run_id AS run_id, tc.workflow_name AS name, tc.status, tc.result_summary,
             tc.input_json AS input_json,
             tc.session_id AS parent_session_id, t.seq AS turn_seq,
-            ps.ai_title AS parent_ai_title, ps.slug AS parent_slug
+            ps.ai_title AS parent_ai_title, ps.slug AS parent_slug, ${promptTitleCol(db, "ps")} AS parent_prompt_title
      FROM tool_calls tc
      LEFT JOIN turns t ON t.id = tc.turn_id
      LEFT JOIN sessions ps ON ps.id = tc.session_id
@@ -154,7 +154,7 @@ export function getWorkflow(db: DB, runId: string): WorkflowDetail | null {
     input_json: wf.input_json ?? null,
     completion,
     run,
-    parent: { id: wf.parent_session_id, title: displayTitle(wf.parent_ai_title, wf.parent_slug), turn_seq: wf.turn_seq ?? null },
+    parent: { id: wf.parent_session_id, title: displayTitle(wf.parent_ai_title, wf.parent_slug, wf.parent_prompt_title), turn_seq: wf.turn_seq ?? null },
     agents,
     stats,
   };

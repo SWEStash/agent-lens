@@ -290,6 +290,9 @@ table.sessions { width: 100%; border-collapse: collapse; }
 .sessions td { padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .sessions tr:hover td { background: var(--panel); }
 .title { font-weight: 600; }
+/* A name derived from the first prompt because the agent recorded no title: readable, but visibly
+ * not the agent's own. */
+.title-derived { font-style: italic; font-weight: 500; color: var(--muted); }
 .sub { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; }
 .path { color: var(--muted); }
 .tag {

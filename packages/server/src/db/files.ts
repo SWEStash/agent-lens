@@ -2,7 +2,7 @@
 import type { FileSummary, FileTimeline, FileTimelineSession, FilesPage, FileSort } from "@agent-lens/contracts";
 import { tableExists, queryAll, queryGet, orderBy, whereClause, enumValues, type SortDir } from "../sql-util.js";
 import type { CategoryRow, CountRow, FileTimelineRow } from "../rows.js";
-import { type DB, displayTitle } from "./common.js";
+import { type DB, displayTitle, promptTitleCol } from "./common.js";
 
 // The values this endpoint accepts for `?sort=`. The union lives in @agent-lens/contracts so the web
 // views share it; this is the runtime allowlist app.ts parses the query against, checked against
@@ -84,7 +84,7 @@ export function getFileTimeline(db: DB, filePath: string, projectId?: string): F
     db,
     `SELECT fc.id, fc.session_id, fc.turn_id, fc.event_uuid, fc.tool_name, fc.lines_added,
             fc.lines_removed, fc.timestamp, fc.project_id,
-            s.ai_title, s.slug, s.source_id, s.started_at, t.seq AS turn_seq, t.prompt_preview,
+            s.ai_title, s.slug, ${promptTitleCol(db, "s")} AS prompt_title, s.source_id, s.started_at, t.seq AS turn_seq, t.prompt_preview,
             p.path AS project_path
      FROM file_changes fc
      JOIN sessions s ON s.id = fc.session_id
@@ -105,7 +105,7 @@ export function getFileTimeline(db: DB, filePath: string, projectId?: string): F
     if (!g) {
       g = {
         session_id: r.session_id,
-        title: displayTitle(r.ai_title, r.slug),
+        title: displayTitle(r.ai_title, r.slug, r.prompt_title),
         source_id: r.source_id,
         started_at: r.started_at,
         category: cat ? ((cat.get(r.session_id) as CategoryRow | undefined)?.category ?? null) : null,
