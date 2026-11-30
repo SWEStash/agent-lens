@@ -8,6 +8,7 @@ import { useDetailsAutoClose } from "./useOutsideClick";
 import { MultiSelect } from "./MultiSelect";
 import { DERIVED_TITLE_TIP, costTitle, fmtCost, fmtDate, fmtDuration, fmtTokens, projectLabel, shortId, shortModel, tokenSplitTitle } from "./format";
 import { SearchBox, SourceSelect, ProjectSelect } from "./ListFilters";
+import { WorktreeChip } from "./WorktreeChip";
 import { Pager } from "./Pager";
 import { SortHeader, urlSort, type SortDir } from "./sort";
 import { loadPrefLocal, fetchPref, savePref } from "./prefs";
@@ -50,6 +51,7 @@ const COLUMNS: ColumnDef[] = [
         </Link>
         <div className="sub">
           {s.is_sidechain ? <span className="tag subagent">subagent</span> : null}
+          {s.worktree ? <WorktreeChip name={s.worktree} /> : null}
           {(s.models ?? "").split(",").filter(Boolean).slice(0, 3).map((m) => (
             <span key={m} className="tag">
               {shortModel(m)}

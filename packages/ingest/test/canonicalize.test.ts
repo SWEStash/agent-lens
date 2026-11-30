@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { canonicalizeProjects, sessionCwd } from "../dist/canonicalize.js";
+import { canonicalizeProjects, sessionCwd, worktreeOf } from "../dist/canonicalize.js";
 import { freshDb } from "./helpers/seed.js";
 
 let root: string; // fake $HOME for every test
@@ -164,5 +164,52 @@ describe("sessionCwd", () => {
   });
   it("is the identity when the session never moved", () => {
     expect(sessionCwd(join(root, "gone"), join(root, "gone"))).toBe(join(root, "gone"));
+  });
+});
+
+describe("worktrees fold into their repository (ADR-043)", () => {
+  let home: string;
+  beforeAll(() => {
+    home = mkdtempSync(join(tmpdir(), "al-wt-"));
+    // main checkout, a live Claude Code worktree inside it, and a live `git worktree add` outside it
+    mkdirSync(join(home, "app", ".git", "worktrees", "agent-7"), { recursive: true });
+    mkdirSync(join(home, "app", ".git", "worktrees", "side"), { recursive: true });
+    mkdirSync(join(home, "app", ".claude", "worktrees", "agent-7", "src"), { recursive: true });
+    writeFileSync(join(home, "app", ".claude", "worktrees", "agent-7", ".git"), `gitdir: ${join(home, "app", ".git", "worktrees", "agent-7")}\n`);
+    mkdirSync(join(home, "side-checkout", "lib"), { recursive: true });
+    writeFileSync(join(home, "side-checkout", ".git"), "gitdir: ../app/.git/worktrees/side\n");
+  });
+  afterAll(() => rmSync(home, { recursive: true, force: true }));
+
+  it("recognizes a Claude Code worktree by path, live or deleted, at any depth inside it", () => {
+    expect(worktreeOf(join(home, "app", ".claude", "worktrees", "agent-7", "src"), home)).toEqual({ repo: join(home, "app"), name: "agent-7" });
+    expect(worktreeOf(join(home, "gone", ".claude", "worktrees", "agent-9"), home)).toEqual({ repo: join(home, "gone"), name: "agent-9" });
+  });
+
+  it("recognizes a live worktree elsewhere by its .git file, relative gitdir included", () => {
+    expect(worktreeOf(join(home, "side-checkout", "lib"), home)).toEqual({ repo: join(home, "app"), name: "side-checkout" });
+  });
+
+  it("is null for a main checkout and for a plain directory", () => {
+    expect(worktreeOf(join(home, "app"), home)).toBeNull();
+    expect(worktreeOf(join(home, "elsewhere"), home)).toBeNull();
+  });
+
+  it("folds live, deleted, and outside worktrees into the repository, main sessions included", () => {
+    const db = freshDb();
+    addProject(db, join(home, "app"));
+    addProject(db, join(home, "app", ".claude", "worktrees", "agent-7"));
+    addProject(db, join(home, "app", ".claude", "worktrees", "agent-8")); // removed after its run
+    addProject(db, join(home, "side-checkout"));
+    const r = canonicalizeProjects(db, { homeDir: home });
+    expect(r.merged).toBe(3);
+    expect(paths(db)).toEqual([join(home, "app")]);
+  });
+
+  it("mints the repository's row when only its worktrees were ever observed", () => {
+    const db = freshDb();
+    addProject(db, join(home, "app", ".claude", "worktrees", "agent-7", "src"));
+    canonicalizeProjects(db, { homeDir: home });
+    expect(paths(db)).toEqual([join(home, "app")]);
   });
 });

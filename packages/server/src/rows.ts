@@ -42,6 +42,7 @@ export interface ModelRow {
  *  Becomes a `SessionSummary` once `attachSessionCost` adds the costed fields. */
 export interface SessionListRow {
   id: string;
+  worktree: string | null;
   ai_title: string | null;
   prompt_title: string | null;
   slug: string | null;

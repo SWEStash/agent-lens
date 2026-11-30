@@ -39,7 +39,7 @@ const PROJECT_KEYS = ["id", "path", "session_count"];
 const SESSION_SUMMARY_KEYS = [
   "id", "source_id", "is_sidechain", "started_at", "duration_ms",
   "event_count", "turn_count", "project_path", "models", "tokens", "token_split", "cost",
-  "unpriced_models", "title", "title_derived",
+  "unpriced_models", "title", "title_derived", "worktree",
   "tool_call_count", "tool_error_count", "finding_count", "worst_severity",
 ];
 

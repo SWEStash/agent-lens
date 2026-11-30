@@ -18,15 +18,19 @@
  *      while subagent-only landing spots (spawn cwds, deleted eval/worktree dirs) always fold.
  *   3. Neither → keep the raw cwd (includes $HOME itself and deleted human-opened projects).
  *
+ * Ahead of rule 1, a git worktree resolves to the repository it belongs to (ADR-043, `worktreeOf`):
+ * by path for Claude Code's `<repo>/.claude/worktrees/<name>`, live or deleted, and by the worktree's
+ * `.git` file for one elsewhere that still exists.
+ *
  * Merging repoints sessions.project_id (+ file_changes.project_id), refreshes the canonical row's
  * first/last_seen from its merged sessions, and deletes session-less project rows — which also
  * sweeps any true orphans out of the filter dropdowns. Deterministic given the host filesystem;
  * paths that don't exist on this machine simply never match rule 1.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { transaction } from "@agent-lens/core";
 import type { DB } from "./db.js";
 
@@ -47,6 +51,51 @@ function nearestGitRoot(path: string, home: string): string | null {
     const next = dirname(cur);
     if (next === cur) break;
     cur = next;
+  }
+  return null;
+}
+
+/** Where Claude Code puts the worktrees it creates for a repository. */
+const WORKTREES_DIR = "/.claude/worktrees/";
+/** Where git keeps a linked worktree's admin dir, as a worktree's `.git` file points to it. */
+const GIT_WORKTREES_DIR = "/.git/worktrees/";
+
+export interface Worktree {
+  /** The repository's main checkout. */
+  repo: string;
+  /** The worktree's directory name. */
+  name: string;
+}
+
+/**
+ * The repository a path inside a git worktree belongs to, and the worktree's name (ADR-043). Null
+ * when the path is not in a worktree, or is in one that can't be recognized:
+ *
+ *   - `<repo>/.claude/worktrees/<name>[/…]` is recognized by path alone, so it works after the
+ *     worktree is removed.
+ *   - Anywhere else, the nearest `.git` (walking up to, never testing, `home`) must be a file
+ *     reading `gitdir: <repo>/.git/worktrees/<name>`, which needs the worktree to still exist.
+ */
+export function worktreeOf(path: string, home: string = strip(homedir())): Worktree | null {
+  const p = strip(path);
+  const at = p.indexOf(WORKTREES_DIR);
+  if (at > 0) {
+    const name = p.slice(at + WORKTREES_DIR.length).split("/")[0];
+    if (name) return { repo: p.slice(0, at), name };
+  }
+  for (let cur = p; cur !== home && cur !== "/" && cur.length > 0; cur = dirname(cur)) {
+    const dotGit = join(cur, ".git");
+    if (!existsSync(dotGit)) continue;
+    try {
+      if (!statSync(dotGit).isFile()) return null; // a real repository, not a worktree
+      const gitdir = readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
+      if (!gitdir) return null;
+      const abs = resolve(cur, gitdir);
+      const k = abs.lastIndexOf(GIT_WORKTREES_DIR);
+      return k > 0 ? { repo: abs.slice(0, k), name: basename(cur) } : null;
+    } catch {
+      return null;
+    }
   }
   return null;
 }
@@ -103,7 +152,10 @@ export function canonicalizeProjects(db: DB, opts: { homeDir?: string } = {}): C
     if (hit) return hit;
     memo.set(p, p); // provisional (self) — guards pathological cycles
     let out = p;
-    if (p !== home) {
+    const wt = p !== home ? worktreeOf(p, home) : null;
+    if (wt && strip(wt.repo) !== p) {
+      out = canon(wt.repo); // ADR-043: a worktree is its repository's
+    } else if (p !== home) {
       const git = nearestGitRoot(p, home);
       if (git) {
         out = git;

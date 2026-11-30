@@ -4,7 +4,7 @@ import type { SessionSummary, SessionsPage, SessionSort } from "@agent-lens/cont
 import { canonModelSql, tableExists, queryAll, queryGet, orderBy, pushDateRange, placeholders, whereClause, enumValues, type SortDir } from "../sql-util.js";
 import type { CountRow, SessionListRow } from "../rows.js";
 import { usageBySession, splitOf, tokensOf, costOf, unpricedOf } from "../usage.js";
-import { type DB, SESSION_MODELS_SQL, promptTitleCol, sessionTitle, severityRankSql, titleSql } from "./common.js";
+import { type DB, SESSION_MODELS_SQL, promptTitleCol, sessionTitle, severityRankSql, titleSql, worktreeCol } from "./common.js";
 
 // The values this endpoint accepts for `?sort=`. The union lives in @agent-lens/contracts so the web
 // views share it; this is the runtime allowlist app.ts parses the query against, checked against
@@ -167,7 +167,7 @@ export function listSessions(db: DB, f: SessionFilters): SessionsPage {
   const total = queryGet<CountRow>(db, `SELECT COUNT(*) n FROM sessions s ${whereSql}`, ...params)!.n;
 
   const baseSelect = `SELECT s.id, s.ai_title, s.slug, ${promptTitleCol(db, "s")} AS prompt_title, s.source_id, s.is_sidechain, s.started_at,
-              s.duration_ms, s.event_count, s.turn_count, p.path AS project_path,
+              s.duration_ms, s.event_count, s.turn_count, p.path AS project_path, ${worktreeCol(db, "s")} AS worktree,
               ${SESSION_MODELS_SQL},
               (SELECT COUNT(*) FROM tool_calls tc WHERE tc.session_id = s.id) AS tool_call_count,
               (SELECT COUNT(*) FROM tool_calls tc WHERE tc.session_id = s.id AND tc.status = 'error') AS tool_error_count,

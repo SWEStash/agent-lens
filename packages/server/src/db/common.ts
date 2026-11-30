@@ -2,7 +2,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { SCHEMA_VERSION, SEVERITY_ORDER } from "@agent-lens/core";
 import type { PermissionDecision, PermissionVia } from "@agent-lens/contracts";
-import { canonModelSql, queryGet } from "../sql-util.js";
+import { canonModelSql, queryAll, queryGet } from "../sql-util.js";
 
 export type DB = DatabaseSync;
 
@@ -22,18 +22,24 @@ export function sessionTitle(r: { ai_title: string | null; slug: string | null; 
   return { title, title_derived: title != null && !r.ai_title && !r.slug };
 }
 
-const promptTitleCache = new WeakMap<DB, boolean>();
+const sessionColumnsCache = new WeakMap<DB, Set<string>>();
 
-/** `<alias>.prompt_title`, or NULL on a store older than schema v19 — served until `ingest --full`,
- *  with unnamed sessions showing their id as before. */
-export function promptTitleCol(db: DB, alias: string): string {
-  let has = promptTitleCache.get(db);
-  if (has === undefined) {
-    has = queryGet<{ n: number }>(db, "SELECT COUNT(*) n FROM pragma_table_info('sessions') WHERE name = 'prompt_title'")!.n > 0;
-    promptTitleCache.set(db, has);
+/** `<alias>.<name>` for a `sessions` column added after the store was written, or NULL when the
+ *  store predates it — served until `ingest --full` rather than failing the query. */
+function sessionCol(db: DB, alias: string, name: string): string {
+  let cols = sessionColumnsCache.get(db);
+  if (!cols) {
+    cols = new Set(queryAll<{ name: string }>(db, "SELECT name FROM pragma_table_info('sessions')").map((r) => r.name));
+    sessionColumnsCache.set(db, cols);
   }
-  return has ? `${alias}.prompt_title` : "NULL";
+  return cols.has(name) ? `${alias}.${name}` : "NULL";
 }
+
+/** `<alias>.prompt_title` (schema v19); NULL before, so unnamed sessions show their id as before. */
+export const promptTitleCol = (db: DB, alias: string): string => sessionCol(db, alias, "prompt_title");
+
+/** `<alias>.worktree` (schema v20, ADR-043); NULL before, so no session shows a worktree. */
+export const worktreeCol = (db: DB, alias: string): string => sessionCol(db, alias, "worktree");
 
 /** The SQL twin of `displayTitle`, for sorting by title and for selecting one. */
 export const titleSql = (db: DB, alias: string): string =>
