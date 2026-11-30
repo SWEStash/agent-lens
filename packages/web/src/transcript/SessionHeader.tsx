@@ -2,6 +2,7 @@
  * (classification, security findings, files changed) that sit above the transcript itself. */
 import { Link } from "react-router";
 import type { SessionDetail } from "../api";
+import { WorktreeChip } from "../WorktreeChip";
 import { costTitle, fmtCost, fmtDate, fmtDuration, fmtTokens, sessionLabel, tokenSplitTitle, DERIVED_TITLE_TIP } from "../format";
 import { SessionLink } from "../SessionLink";
 import { ArchivePathButton } from "./ArchivePathButton";
@@ -25,6 +26,7 @@ export function SessionHeader({ d }: { d: SessionDetail }) {
         <span><b>{s.source_id}</b></span>
         <span className="path">{s.project_path}</span>
         {s.is_sidechain ? <span className="tag subagent">subagent</span> : null}
+        {s.worktree ? <WorktreeChip name={s.worktree} /> : null}
         {d.parent && (
           <span className="spawned-by">
             ↖ spawned by{" "}

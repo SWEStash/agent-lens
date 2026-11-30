@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import type { StatementSync } from "node:sqlite";
 import { packRaw, runNamed, transaction, type PrRef, type SourceAdapter, type SourceFile, type TurnRow } from "@agent-lens/core";
 import { isCommandResultCarrier, promptTitle } from "@agent-lens/transcript-format";
-import { projectId, sessionCwd } from "./canonicalize.js";
+import { projectId, sessionCwd, worktreeOf } from "./canonicalize.js";
 import { type DB } from "./db.js";
 import { createDirtySet } from "./dirtyset.js";
 import { ARG_TRAILERS, maskDynamic, maskKnownValues, mergeSlots, type Slot } from "./skillslots.js";
@@ -715,8 +715,8 @@ export function prepareStatements(db: DB): IngestStatements {
                                 THEN excluded.first_pushed_at ELSE first_pushed_at END`,
     ),
     upsertSession: db.prepare(
-      `INSERT INTO sessions (id, agent_id, source_id, project_id, slug, ai_title, cli_version, entrypoint, git_branch, spawn_parent_id, workflow_run_id)
-       VALUES (@id, @agent_id, @source_id, @project_id, @slug, @ai_title, @cli_version, @entrypoint, @git_branch, @spawn_parent_id, @workflow_run_id)
+      `INSERT INTO sessions (id, agent_id, source_id, project_id, slug, ai_title, cli_version, entrypoint, git_branch, worktree, spawn_parent_id, workflow_run_id)
+       VALUES (@id, @agent_id, @source_id, @project_id, @slug, @ai_title, @cli_version, @entrypoint, @git_branch, @worktree, @spawn_parent_id, @workflow_run_id)
        ON CONFLICT(id) DO UPDATE SET
          source_id = COALESCE(excluded.source_id, source_id),
          project_id = COALESCE(excluded.project_id, project_id),
@@ -725,6 +725,7 @@ export function prepareStatements(db: DB): IngestStatements {
          cli_version = COALESCE(excluded.cli_version, cli_version),
          entrypoint = COALESCE(excluded.entrypoint, entrypoint),
          git_branch = COALESCE(excluded.git_branch, git_branch),
+         worktree = COALESCE(excluded.worktree, worktree),
          spawn_parent_id = COALESCE(excluded.spawn_parent_id, spawn_parent_id),
          workflow_run_id = COALESCE(excluded.workflow_run_id, workflow_run_id)`,
     ),
@@ -891,6 +892,9 @@ export function ingestFile(
       cli_version: sessionMeta.cli_version ?? null,
       entrypoint: sessionMeta.entrypoint ?? null,
       git_branch: sessionMeta.git_branch ?? null,
+      // The last cwd, not the one the project is keyed on: a session that started at the repo root
+      // and moved into a worktree still ran there (ADR-043).
+      worktree: sessionMeta.cwd ? (worktreeOf(sessionMeta.cwd)?.name ?? null) : null,
       spawn_parent_id: file.parentSessionId ?? null,
       workflow_run_id: file.workflowRunId ?? null,
     });

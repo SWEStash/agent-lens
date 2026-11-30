@@ -208,6 +208,9 @@ export interface SessionSummary {
   /** The title was derived from the session's first prompt because the agent wrote none. Absent from
    *  an older server or snapshot. */
   title_derived?: boolean;
+  /** The git worktree the session ran in (ADR-043); its project is the repository. Null when none
+   *  or on a pre-v20 store; absent from an older server or snapshot. */
+  worktree?: string | null;
   source_id: string | null;
   is_sidechain: number;
   started_at: string | null;

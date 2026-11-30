@@ -19,7 +19,7 @@
  * Bump SCHEMA_VERSION on any DDL change.
  */
 
-export const SCHEMA_VERSION = 19;
+export const SCHEMA_VERSION = 20;
 
 /**
  * Refresh the query planner's statistics. Run by ingest after every write pass. Without
@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   cli_version       TEXT,
   entrypoint        TEXT,
   git_branch        TEXT,
+  worktree          TEXT,               -- the git worktree the session ran in, by directory name (ADR-043); its project is the repository
   is_sidechain      INTEGER NOT NULL DEFAULT 0,  -- 1 = subagent thread
   spawn_parent_id   TEXT,                          -- structural parent from path (<parent>/subagents/…); raw link hint, set at ingest
   workflow_run_id   TEXT,                           -- for a Workflow-tool subagent: its run id (wf_<id>) from the path; groups fan-out by run
