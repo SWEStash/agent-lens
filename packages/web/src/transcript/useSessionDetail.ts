@@ -17,5 +17,8 @@ export function useSessionDetail(id: string | undefined) {
     return m;
   }, [d]);
 
-  return { d, error, wfMap };
+  // session id → subagent, so an agent-message hand-back can link to the subagent that sent it.
+  const subagentMap = useMemo(() => new Map((d?.children ?? []).map((c) => [c.id, c])), [d]);
+
+  return { d, error, wfMap, subagentMap };
 }

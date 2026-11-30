@@ -72,3 +72,73 @@ export function xmlTag(text: string, tag: string): string | null {
 export function commandOutput(text: string): string | null {
   return text.match(new RegExp(`<(?:${COMMAND_OUTPUT_ALTERNATION})>([\\s\\S]*?)</(?:${COMMAND_OUTPUT_ALTERNATION})>`))?.[1]?.trim() ?? null;
 }
+
+/**
+ * A message one agent sends another — most often a background subagent handing its final report
+ * back to the session that started it. Claude Code queues it like a prompt the user typed mid-turn,
+ * as `<agent-message from="<agentId>">…</agent-message>`, so without recognizing the tag a subagent's
+ * report reads as the user's own words. The `from` id is the subagent's transcript name
+ * (`subagents/agent-<agentId>.jsonl`).
+ */
+export const AGENT_MESSAGE_TAG = "agent-message";
+
+const AGENT_MESSAGE_OPEN = new RegExp(`^<${AGENT_MESSAGE_TAG}\\s+from="([^"]*)"\\s*>`);
+const AGENT_MESSAGE_CLOSE = new RegExp(`</${AGENT_MESSAGE_TAG}>\\s*$`);
+/** The frame Claude Code puts before a hand-back report; the report itself follows, indented. */
+const HANDBACK_MARKER = "[Subagent hand-back]";
+const HANDBACK_FRAME_END = "The report follows:";
+
+export interface AgentMessage {
+  /** The sending agent's id; its transcript is `agent-<agentId>`. */
+  agentId: string;
+  /** True for a subagent's final report, as opposed to a message sent mid-run. */
+  handback: boolean;
+  /** The message itself: for a hand-back, the report without Claude Code's frame and indentation. */
+  body: string;
+}
+
+/** Read an agent message, or null when the text isn't one. Anchored at the start, like
+ * isCommandResultCarrier, so a prompt that merely quotes the tag isn't mistaken for one. */
+export function parseAgentMessage(text: string): AgentMessage | null {
+  const trimmed = text.trimStart();
+  const open = trimmed.match(AGENT_MESSAGE_OPEN);
+  if (!open) return null;
+  let body = trimmed.slice(open[0].length).replace(AGENT_MESSAGE_CLOSE, "").trim();
+  const handback = body.startsWith(HANDBACK_MARKER);
+  if (handback) {
+    const end = body.indexOf(HANDBACK_FRAME_END);
+    body = end >= 0 ? dedent(body.slice(end + HANDBACK_FRAME_END.length)) : body.slice(HANDBACK_MARKER.length).trim();
+  }
+  return { agentId: open[1], handback, body };
+}
+
+/** Strip the indentation every line shares (Claude Code indents a hand-back report two spaces). */
+function dedent(text: string): string {
+  const lines = text.replace(/^\n+/, "").replace(/\s+$/, "").split("\n");
+  const indents = lines.filter((l) => l.trim()).map((l) => l.match(/^ */)![0].length);
+  const cut = indents.length ? Math.min(...indents) : 0;
+  return lines.map((l) => l.slice(cut)).join("\n");
+}
+
+/** Text the user pasted into a prompt: `<pasted_content id="…">…</pasted_content>`. */
+export const PASTED_CONTENT_TAG = "pasted_content";
+
+export type PromptSegment = { kind: "text" | "pasted"; text: string };
+
+const PASTED_BLOCK = new RegExp(`<${PASTED_CONTENT_TAG}(?:\\s[^>]*)?>([\\s\\S]*?)</${PASTED_CONTENT_TAG}>`, "g");
+
+/** Split a prompt into the words the user typed and the blocks they pasted, in order. A prompt with
+ * no pasted block comes back as one text segment; empty text between blocks is dropped. */
+export function splitPasted(text: string): PromptSegment[] {
+  const out: PromptSegment[] = [];
+  let last = 0;
+  for (const m of text.matchAll(PASTED_BLOCK)) {
+    const before = text.slice(last, m.index).trim();
+    if (before) out.push({ kind: "text", text: before });
+    out.push({ kind: "pasted", text: m[1].replace(/^\n+/, "").replace(/\s+$/, "") });
+    last = m.index! + m[0].length;
+  }
+  const rest = text.slice(last).trim();
+  if (rest || out.length === 0) out.push({ kind: "text", text: last === 0 ? text : rest });
+  return out;
+}

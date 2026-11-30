@@ -14,9 +14,14 @@ import {
   TASK_STATUS_TAG,
   TASK_SUMMARY_TAG,
   TASK_TOOL_USE_ID_TAG,
+  PASTED_CONTENT_TAG,
   commandOutput,
+  parseAgentMessage,
   xmlTag,
 } from "@agent-lens/transcript-format";
+
+const PASTED_OPEN = new RegExp(`<${PASTED_CONTENT_TAG}(?:\\s[^>]*)?>\\s*`, "g");
+const PASTED_CLOSE = new RegExp(`\\s*</${PASTED_CONTENT_TAG}>\\s*`, "g");
 import { diffLines, type DiffLine } from "./diff";
 
 /** Pull the plan markdown out of an ExitPlanMode call's input. Real approvals carry the full plan in
@@ -202,5 +207,7 @@ export function previewLabel(text: string): string {
   if (cmd?.kind === "caveat") return "⌘ local command";
   const notif = parseTaskNotification(text);
   if (notif) return `🔔 task ${notif.status ?? "notification"}`;
-  return text;
+  if (parseAgentMessage(text)) return "↩ subagent hand-back";
+  // A preview is capped, so a pasted block's closing tag may be cut off; label the opening tag alone.
+  return text.replace(PASTED_OPEN, "📋 ").replace(PASTED_CLOSE, " ").trimEnd();
 }

@@ -1,3 +1,4 @@
+import { parseAgentMessage } from "@agent-lens/transcript-format";
 import { readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import type {
@@ -46,14 +47,27 @@ function flattenText(content: unknown): string | null {
  * or content blocks when something was pasted alongside it). Without this the words survive only in
  * raw_json — the transcript renders nothing for a body-less event, so the message just disappears.
  *
- * Scoped to `commandMode: "prompt"`. The other mode, "task-notification", is Claude Code queuing its
- * own notice, and that one IS replayed afterwards as a real user event — reading it here would show
- * it twice. */
+ * Scoped to `commandMode: "prompt"`, plus agent hand-backs written without a mode. The other mode,
+ * "task-notification", is Claude Code queuing its own notice, and that one IS replayed afterwards as
+ * a real user event — reading it here would show it twice. */
 function queuedPromptText(attachment: unknown): string | null {
   if (!attachment || typeof attachment !== "object") return null;
   const a = attachment as Record<string, unknown>;
-  if (a.type !== "queued_command" || a.commandMode !== "prompt") return null;
+  if (a.type !== "queued_command") return null;
+  // A few agent hand-backs carry no commandMode at all; they are still never replayed.
+  const peer = (a.origin as Record<string, unknown> | undefined)?.kind === "peer";
+  if (a.commandMode !== "prompt" && !(a.commandMode === undefined && peer)) return null;
   return flattenText(a.prompt);
+}
+
+/** A queued prompt that another agent sent — a subagent's hand-back, or a message between agents.
+ * It rides the same queue as the user's own mid-turn messages, so it must not be labeled as the user
+ * speaking. Recent builds say so in `origin.kind` ("human" for the user); older ones only in the
+ * `<agent-message>` tag the prompt starts with. */
+function queuedFromAgent(attachment: unknown, text: string): boolean {
+  const origin = (attachment as Record<string, any> | null)?.origin;
+  if (origin && typeof origin === "object" && typeof origin.kind === "string") return origin.kind !== "human";
+  return parseAgentMessage(text) != null;
 }
 
 /** Compact projection of a tool result for the transcript view. Preserves line structure — so console
@@ -335,9 +349,10 @@ export class ClaudeCodeAdapter implements SourceAdapter {
         parent_uuid: asString(r.parentUuid),
         seq,
         type: asString(r.type) ?? "unknown",
-        // A recovered queued prompt has no `message` to take a role from, but it *is* the user
-        // speaking — without this the transcript labels their own words as a generic attachment.
-        role: asString(message.role) ?? (queued ? "user" : null),
+        // A recovered queued prompt has no `message` to take a role from. When the user typed it, it
+        // *is* the user speaking — without this the transcript labels their own words as a generic
+        // attachment. A subagent's hand-back rides the same queue and must not be.
+        role: asString(message.role) ?? (queued && !queuedFromAgent(r.attachment, queued) ? "user" : null),
         timestamp: asString(r.timestamp),
         model: asString(message.model),
         is_sidechain: r.isSidechain ? 1 : 0,
