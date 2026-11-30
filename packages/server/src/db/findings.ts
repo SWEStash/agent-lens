@@ -3,7 +3,7 @@ import { SECURITY_CATEGORIES } from "@agent-lens/core";
 import type { FindingApproval, FindingListRow, SecuritySummary, FindingsPage, FindingSort, FindingStatus } from "@agent-lens/contracts";
 import { tableExists, queryAll, queryGet, orderBy, pushDateRange, whereClause, enumValues, type SortDir } from "../sql-util.js";
 import type { CountRow } from "../rows.js";
-import { type DB, hasPermissionColumns, permissionCols, severityRankSql, withPermission, type PermissionColumns } from "./common.js";
+import { type DB, hasPermissionColumns, permissionCols, severityRankSql, withPermission, type PermissionColumns, titleSql } from "./common.js";
 
 // The values this endpoint accepts for `?sort=` and `?status=`; see SESSION_SORTS in sessions.ts.
 export const FINDING_SORTS = enumValues<FindingSort>({ severity: true, session: true, rule: true, category: true, time: true });
@@ -132,7 +132,7 @@ export function listFindings(db: DB, f: FindingFilters): FindingsPage {
     db,
     `SELECT f.id, f.session_id, f.tool_call_id, f.event_uuid, f.turn_id, f.rule_id, f.category,
             f.framework_ref, f.severity, f.title, f.evidence, tc.tool_name, ${permissionCols(db, "tc")},
-            COALESCE(NULLIF(s.ai_title, ''), s.slug) AS session_title, s.source_id, s.is_sidechain,
+            ${titleSql(db, "s")} AS session_title, s.source_id, s.is_sidechain,
             s.started_at, p.path AS project_path, s.project_id ${triageCols}
      FROM findings f
      JOIN sessions s ON s.id = f.session_id

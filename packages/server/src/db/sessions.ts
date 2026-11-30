@@ -4,7 +4,7 @@ import type { SessionSummary, SessionsPage, SessionSort } from "@agent-lens/cont
 import { canonModelSql, tableExists, queryAll, queryGet, orderBy, pushDateRange, placeholders, whereClause, enumValues, type SortDir } from "../sql-util.js";
 import type { CountRow, SessionListRow } from "../rows.js";
 import { usageBySession, splitOf, tokensOf, costOf, unpricedOf } from "../usage.js";
-import { type DB, SESSION_MODELS_SQL, displayTitle, severityRankSql } from "./common.js";
+import { type DB, SESSION_MODELS_SQL, promptTitleCol, sessionTitle, severityRankSql, titleSql } from "./common.js";
 
 // The values this endpoint accepts for `?sort=`. The union lives in @agent-lens/contracts so the web
 // views share it; this is the runtime allowlist app.ts parses the query against, checked against
@@ -114,8 +114,9 @@ export function prFilter(v: string): { sql: string; params: unknown[] } | null {
 }
 
 /** The WHERE clause (over `sessions s`) and its bound params for the session list's filters.
- * `hasPrs` is false on a pre-v18 read-only DB, where a `pr` filter matches nothing. */
-function sessionListWhere(f: SessionFilters, hasPrs: boolean): { sql: string; params: unknown[] } {
+ * `hasPrs` is false on a pre-v18 read-only DB, where a `pr` filter matches nothing; `promptTitle` is
+ * the prompt-title column, or NULL on a pre-v19 one. */
+function sessionListWhere(f: SessionFilters, hasPrs: boolean, promptTitle: string): { sql: string; params: unknown[] } {
   const where: string[] = [];
   const params: unknown[] = [];
   if (f.source) (where.push("s.source_id = ?"), params.push(f.source));
@@ -145,27 +146,27 @@ function sessionListWhere(f: SessionFilters, hasPrs: boolean): { sql: string; pa
     params.push(canonicalModel(f.model));
   }
   if (f.q && f.q.trim()) {
-    // Match transcript text (FTS) OR the session's own name (slug/ai_title) OR its project path, so a
+    // Match transcript text (FTS) OR the session's own name (slug/ai_title/prompt title) OR its project path, so a
     // query like "fix-youtube-embed-csp-policy" finds the session by slug even when that string never
     // appears verbatim in an event. A project-path *subquery* (not a join on p.path) keeps
     // listSessions' un-joined COUNT(*) query valid. SQLite LIKE is case-insensitive for ASCII.
     const like = `%${f.q.trim()}%`;
     where.push(
       `(s.id IN (SELECT DISTINCT e.session_id FROM events e JOIN events_fts f ON f.rowid = e.rowid WHERE events_fts MATCH ?)
-        OR s.slug LIKE ? OR s.ai_title LIKE ?
+        OR s.slug LIKE ? OR s.ai_title LIKE ? OR ${promptTitle} LIKE ?
         OR s.project_id IN (SELECT id FROM projects WHERE path LIKE ?))`,
     );
-    params.push(toFtsQuery(f.q), like, like, like);
+    params.push(toFtsQuery(f.q), like, like, like, like);
   }
   return { sql: whereClause(where), params };
 }
 
 export function listSessions(db: DB, f: SessionFilters): SessionsPage {
-  const { sql: whereSql, params } = sessionListWhere(f, !f.pr || tableExists(db, "session_prs"));
+  const { sql: whereSql, params } = sessionListWhere(f, !f.pr || tableExists(db, "session_prs"), promptTitleCol(db, "s"));
 
   const total = queryGet<CountRow>(db, `SELECT COUNT(*) n FROM sessions s ${whereSql}`, ...params)!.n;
 
-  const baseSelect = `SELECT s.id, s.ai_title, s.slug, s.source_id, s.is_sidechain, s.started_at,
+  const baseSelect = `SELECT s.id, s.ai_title, s.slug, ${promptTitleCol(db, "s")} AS prompt_title, s.source_id, s.is_sidechain, s.started_at,
               s.duration_ms, s.event_count, s.turn_count, p.path AS project_path,
               ${SESSION_MODELS_SQL},
               (SELECT COUNT(*) FROM tool_calls tc WHERE tc.session_id = s.id) AS tool_call_count,
@@ -184,7 +185,7 @@ export function listSessions(db: DB, f: SessionFilters): SessionsPage {
   // replaces — which is what made the session list the worst-scaling query in the server.
   const ORDER = {
     started: "s.started_at",
-    title: "COALESCE(NULLIF(s.ai_title, ''), s.slug)",
+    title: titleSql(db, "s"),
     turns: "s.turn_count",
     duration: "s.duration_ms",
     errors: "tool_error_count",
@@ -216,7 +217,7 @@ export function listSessions(db: DB, f: SessionFilters): SessionsPage {
  * turning the projection into the response shape. Costs are grouped by model so per-model rates apply. */
 function attachSessionCost(db: DB, rows: SessionListRow[]): SessionSummary[] {
   const usage = usageBySession(db, rows.map((r) => r.id));
-  return rows.map(({ ai_title, slug, ...r }) => {
+  return rows.map(({ ai_title, slug, prompt_title, ...r }) => {
     const u = usage.get(r.id) ?? [];
     const split = splitOf(u);
     return {
@@ -225,7 +226,7 @@ function attachSessionCost(db: DB, rows: SessionListRow[]): SessionSummary[] {
       token_split: split,
       cost: costOf(u),
       unpriced_models: unpricedOf(u),
-      title: displayTitle(ai_title, slug),
+      ...sessionTitle({ ai_title, slug, prompt_title }),
     };
   });
 }

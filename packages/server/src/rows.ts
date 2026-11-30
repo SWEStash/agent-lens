@@ -43,6 +43,7 @@ export interface ModelRow {
 export interface SessionListRow {
   id: string;
   ai_title: string | null;
+  prompt_title: string | null;
   slug: string | null;
   source_id: string | null;
   is_sidechain: number;
@@ -127,6 +128,7 @@ export interface CategoryRow {
 export interface SessionParentRow {
   id: string;
   ai_title: string | null;
+  prompt_title: string | null;
   slug: string | null;
   turn_seq: number | null;
 }
@@ -136,6 +138,7 @@ export interface SessionParentRow {
 export interface SessionChildRow {
   id: string;
   ai_title: string | null;
+  prompt_title: string | null;
   slug: string | null;
   turn_count: number;
   started_at: string | null;
@@ -150,6 +153,7 @@ export interface SessionChildRow {
 export interface WorkflowAgentRow {
   id: string;
   ai_title: string | null;
+  prompt_title: string | null;
   slug: string | null;
   turn_count: number;
   started_at: string | null;
@@ -172,6 +176,7 @@ export interface WorkflowLaunchRow {
   parent_session_id: string;
   turn_seq: number | null;
   parent_ai_title: string | null;
+  parent_prompt_title: string | null;
   parent_slug: string | null;
 }
 
@@ -206,6 +211,7 @@ export interface SkillListRow {
 export interface SkillSessionRow {
   id: string;
   ai_title: string | null;
+  prompt_title: string | null;
   slug: string | null;
   source_id: string | null;
   started_at: string | null;
@@ -228,6 +234,7 @@ export interface FileTimelineRow {
   timestamp: string | null;
   project_id: string | null;
   ai_title: string | null;
+  prompt_title: string | null;
   slug: string | null;
   source_id: string | null;
   started_at: string | null;

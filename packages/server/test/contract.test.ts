@@ -34,11 +34,12 @@ function expectKeys(actual: unknown, expected: string[], what: string) {
 const SOURCE_KEYS = ["id", "label", "session_count"];
 const PROJECT_KEYS = ["id", "path", "session_count"];
 
-// `title` is derived (ai_title || slug); the raw columns behind it are deliberately not shipped.
+// `title` is derived (ai_title || slug || prompt_title), `title_derived` says when the prompt supplied
+// it; the raw columns behind them are deliberately not shipped.
 const SESSION_SUMMARY_KEYS = [
   "id", "source_id", "is_sidechain", "started_at", "duration_ms",
   "event_count", "turn_count", "project_path", "models", "tokens", "token_split", "cost",
-  "unpriced_models", "title",
+  "unpriced_models", "title", "title_derived",
   "tool_call_count", "tool_error_count", "finding_count", "worst_severity",
 ];
 
@@ -193,7 +194,7 @@ describe("response contracts — populated DB", () => {
 
     // SessionDetailData extends SessionRow (the endpoint does SELECT s.*), so assert the added
     // fields rather than restating the whole DDL — that part is the row contract's job.
-    for (const k of ["project_path", "tokens", "token_split", "cost", "unpriced_models", "title", "tool_call_count", "tool_error_count", "tool_rejection_count", "tool_failure_count"]) {
+    for (const k of ["project_path", "tokens", "token_split", "cost", "unpriced_models", "title", "title_derived", "tool_call_count", "tool_error_count", "tool_rejection_count", "tool_failure_count"]) {
       expect(body.session, `session detail is missing ${k}`).toHaveProperty(k);
     }
 

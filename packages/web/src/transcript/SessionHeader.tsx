@@ -2,7 +2,7 @@
  * (classification, security findings, files changed) that sit above the transcript itself. */
 import { Link } from "react-router";
 import type { SessionDetail } from "../api";
-import { costTitle, fmtCost, fmtDate, fmtDuration, fmtTokens, sessionLabel, tokenSplitTitle } from "../format";
+import { costTitle, fmtCost, fmtDate, fmtDuration, fmtTokens, sessionLabel, tokenSplitTitle, DERIVED_TITLE_TIP } from "../format";
 import { SessionLink } from "../SessionLink";
 import { ArchivePathButton } from "./ArchivePathButton";
 import { ExportMenu } from "./ExportMenu";
@@ -18,7 +18,9 @@ export function SessionHeader({ d }: { d: SessionDetail }) {
       <Link to="/" className="back">
         ← all sessions
       </Link>
-      <h1>{sessionLabel(s.title, s.id)}</h1>
+      <h1 className={s.title_derived ? "title-derived" : undefined} data-tip={s.title_derived ? DERIVED_TITLE_TIP : undefined}>
+        {sessionLabel(s.title, s.id)}
+      </h1>
       <div className="detail-meta">
         <span><b>{s.source_id}</b></span>
         <span className="path">{s.project_path}</span>

@@ -103,3 +103,6 @@ export function shortId(id: string): string {
 export function sessionLabel(title: string | null | undefined, id: string): string {
   return title || shortId(id);
 }
+
+/** The hover on a session title derived from its first prompt, because the agent recorded none. */
+export const DERIVED_TITLE_TIP = "No title recorded; named from the first prompt";

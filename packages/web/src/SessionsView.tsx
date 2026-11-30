@@ -6,7 +6,7 @@ import { useQueryState } from "./useQueryState";
 import { ErrorAlert, Loading } from "./AsyncBoundary";
 import { useDetailsAutoClose } from "./useOutsideClick";
 import { MultiSelect } from "./MultiSelect";
-import { costTitle, fmtCost, fmtDate, fmtDuration, fmtTokens, projectLabel, shortId, shortModel, tokenSplitTitle } from "./format";
+import { DERIVED_TITLE_TIP, costTitle, fmtCost, fmtDate, fmtDuration, fmtTokens, projectLabel, shortId, shortModel, tokenSplitTitle } from "./format";
 import { SearchBox, SourceSelect, ProjectSelect } from "./ListFilters";
 import { Pager } from "./Pager";
 import { SortHeader, urlSort, type SortDir } from "./sort";
@@ -41,7 +41,11 @@ const COLUMNS: ColumnDef[] = [
     // so a row that matched on its title or project can legitimately show no in-session matches.
     cell: (s, q) => (
       <td>
-        <Link to={`/session/${s.id}${q ? `?q=${encodeURIComponent(q)}` : ""}`} className="title">
+        <Link
+          to={`/session/${s.id}${q ? `?q=${encodeURIComponent(q)}` : ""}`}
+          className={"title" + (s.title_derived ? " title-derived" : "")}
+          data-tip={s.title_derived ? DERIVED_TITLE_TIP : undefined}
+        >
           {s.title || <span className="muted">{shortId(s.id)}</span>}
         </Link>
         <div className="sub">

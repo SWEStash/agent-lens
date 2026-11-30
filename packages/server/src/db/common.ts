@@ -6,9 +6,38 @@ import { canonModelSql, queryGet } from "../sql-util.js";
 
 export type DB = DatabaseSync;
 
-/** A session's display title: its AI title, else its slug. `||`, not `??` — an empty ai_title falls
- *  through too, matching the SQL sort key `COALESCE(NULLIF(s.ai_title, ''), s.slug)`. */
-export const displayTitle = (aiTitle: string | null, slug: string | null): string | null => aiTitle || slug || null;
+/** A session's display title: its AI title, else its slug, else the name derived from its first
+ *  prompt. `||`, not `??` — an empty ai_title falls through too, matching the SQL sort key
+ *  (`titleSortSql`). */
+export const displayTitle = (aiTitle: string | null, slug: string | null, promptTitle: string | null = null): string | null =>
+  aiTitle || slug || promptTitle || null;
+
+/** `title` plus whether it was derived from a prompt rather than written by the agent, so the UI can
+ *  style a derived name as one. */
+export function sessionTitle(r: { ai_title: string | null; slug: string | null; prompt_title?: string | null }): {
+  title: string | null;
+  title_derived: boolean;
+} {
+  const title = displayTitle(r.ai_title, r.slug, r.prompt_title ?? null);
+  return { title, title_derived: title != null && !r.ai_title && !r.slug };
+}
+
+const promptTitleCache = new WeakMap<DB, boolean>();
+
+/** `<alias>.prompt_title`, or NULL on a store older than schema v19 — served until `ingest --full`,
+ *  with unnamed sessions showing their id as before. */
+export function promptTitleCol(db: DB, alias: string): string {
+  let has = promptTitleCache.get(db);
+  if (has === undefined) {
+    has = queryGet<{ n: number }>(db, "SELECT COUNT(*) n FROM pragma_table_info('sessions') WHERE name = 'prompt_title'")!.n > 0;
+    promptTitleCache.set(db, has);
+  }
+  return has ? `${alias}.prompt_title` : "NULL";
+}
+
+/** The SQL twin of `displayTitle`, for sorting by title and for selecting one. */
+export const titleSql = (db: DB, alias: string): string =>
+  `COALESCE(NULLIF(${alias}.ai_title, ''), ${alias}.slug, ${promptTitleCol(db, alias)})`;
 
 /** The `models` column of a session row: the distinct canonical model ids it spent tokens under. */
 export const SESSION_MODELS_SQL = `(SELECT GROUP_CONCAT(DISTINCT ${canonModelSql("model")}) FROM token_usage t WHERE t.session_id = s.id) AS models`;

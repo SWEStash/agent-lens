@@ -32,3 +32,46 @@ describe("session title fallback", () => {
     expect(findings.map((f) => f.session_title)).toEqual(["zeta"]);
   });
 });
+
+describe("prompt-derived title", () => {
+  function seedPrompt() {
+    const db = freshDb();
+    addSession(db, "named", { title: "agent wrote this" });
+    addSession(db, "slugged");
+    addSession(db, "from-prompt");
+    addSession(db, "nothing");
+    db.exec(`UPDATE sessions SET slug = 'my-slug', prompt_title = 'ignored' WHERE id = 'slugged';
+             UPDATE sessions SET prompt_title = '/work 42 background' WHERE id = 'from-prompt';
+             UPDATE sessions SET prompt_title = 'ignored too' WHERE id = 'named'`);
+    return db;
+  }
+  const byId = (rows: Array<{ id: string; title: string | null; title_derived?: boolean }>) =>
+    Object.fromEntries(rows.map((s) => [s.id, [s.title, s.title_derived]]));
+
+  it("falls back to the prompt title only when there is no ai_title or slug, and says so", () => {
+    const rows = listSessions(seedPrompt(), { limit: 50, offset: 0 }).sessions;
+    expect(byId(rows)).toEqual({
+      named: ["agent wrote this", false],
+      slugged: ["my-slug", false],
+      "from-prompt": ["/work 42 background", true],
+      nothing: [null, false],
+    });
+  });
+
+  it("sorts by the derived title it displays", () => {
+    const rows = listSessions(seedPrompt(), { sort: "title", dir: "asc", limit: 50, offset: 0 }).sessions;
+    expect(rows.filter((s) => s.title).map((s) => s.title)).toEqual(["/work 42 background", "agent wrote this", "my-slug"]);
+  });
+
+  it("finds a session by its derived title", () => {
+    const rows = listSessions(seedPrompt(), { q: "background", limit: 50, offset: 0 }).sessions;
+    expect(rows.map((s) => s.id)).toEqual(["from-prompt"]);
+  });
+
+  it("serves a pre-v19 store, where unnamed sessions keep showing no title", () => {
+    const db = seedPrompt();
+    db.exec("ALTER TABLE sessions DROP COLUMN prompt_title");
+    const rows = listSessions(db, { sort: "title", q: "", limit: 50, offset: 0 }).sessions;
+    expect(byId(rows)["from-prompt"]).toEqual([null, false]);
+  });
+});

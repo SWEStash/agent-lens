@@ -2,7 +2,7 @@
 import type { SkillDetail, SkillSummary, SkillSession, SkillVersion } from "@agent-lens/contracts";
 import { queryAll } from "../sql-util.js";
 import type { SkillListRow, SkillSessionRow } from "../rows.js";
-import { type DB, displayTitle } from "./common.js";
+import { type DB, displayTitle, promptTitleCol } from "./common.js";
 
 export interface SkillFilters {
   q?: string;
@@ -64,7 +64,7 @@ export function getSkill(db: DB, name: string): SkillDetail | null {
 
   const sessionRows = queryAll<SkillSessionRow>(
     db,
-    `SELECT s.id, s.ai_title, s.slug, s.source_id, s.started_at, p.path AS project_path,
+    `SELECT s.id, s.ai_title, s.slug, ${promptTitleCol(db, "s")} AS prompt_title, s.source_id, s.started_at, p.path AS project_path,
             tc.skill_id AS version_id, MIN(e.timestamp) AS fired_at, COUNT(*) AS fire_count
      FROM tool_calls tc
      JOIN sessions s ON s.id = tc.session_id
@@ -77,7 +77,7 @@ export function getSkill(db: DB, name: string): SkillDetail | null {
   );
 
   if (!versions.length && !sessionRows.length) return null;
-  const sessions: SkillSession[] = sessionRows.map(({ ai_title, slug, ...s }) => ({ ...s, title: displayTitle(ai_title, slug) }));
+  const sessions: SkillSession[] = sessionRows.map(({ ai_title, slug, prompt_title, ...s }) => ({ ...s, title: displayTitle(ai_title, slug, prompt_title) }));
   const call_count = sessions.reduce((a, s) => a + s.fire_count, 0);
   return { name, versions, sessions, call_count };
 }

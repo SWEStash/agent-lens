@@ -142,3 +142,46 @@ export function splitPasted(text: string): PromptSegment[] {
   if (rest || out.length === 0) out.push({ kind: "text", text: last === 0 ? text : rest });
   return out;
 }
+
+/** The longest title derived from a prompt. A first prompt can be pages long; the session list needs
+ * a line. */
+export const PROMPT_TITLE_MAX = 80;
+
+export interface PromptTitle {
+  title: string;
+  /** True for a slash command with no arguments (`/model`, `/clear`): housekeeping that says little
+   *  about the session, so a later prompt names it better. */
+  bare: boolean;
+}
+
+/**
+ * A readable one-line name for a session whose agent wrote no title, taken from a prompt: a slash
+ * command as `/name args`, otherwise the prompt's words with markup dropped and each pasted block
+ * shown as `[pasted]`. Capped at `max` characters, cut at a word boundary when one is near, with `…`.
+ * Null when nothing readable is left (a task notification, command output, an empty paste).
+ */
+export function promptTitle(text: string, max = PROMPT_TITLE_MAX): PromptTitle | null {
+  const name = xmlTag(text, COMMAND_NAME_TAG);
+  if (name) {
+    const args = xmlTag(text, COMMAND_ARGS_TAG);
+    return { title: capTitle(args ? `${name} ${args}` : name, max), bare: !args };
+  }
+  if (isCommandResultCarrier(text) || text.includes(`<${TASK_NOTIFICATION_TAG}>`) || parseAgentMessage(text)) return null;
+  const words = splitPasted(text)
+    .map((s) => (s.kind === "pasted" ? "[pasted]" : s.text.replace(/<[^>\n]*>/g, " ")))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!words || words === "[pasted]") return null;
+  return { title: capTitle(words, max), bare: false };
+}
+
+/** Cap a single-line string at `max` characters including the ellipsis, preferring a word boundary
+ * in the last third so a word isn't cut mid-way; a very long single word is cut hard. */
+function capTitle(text: string, max: number): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  if (line.length <= max) return line;
+  const room = line.slice(0, max - 1);
+  const space = room.lastIndexOf(" ");
+  return (space >= Math.floor((max * 2) / 3) ? room.slice(0, space) : room).trimEnd() + "…";
+}

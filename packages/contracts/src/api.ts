@@ -198,13 +198,16 @@ export interface Source {
 // ---- Sessions list ------------------------------------------------------
 
 /**
- * A row of the sessions list. `title` is derived server-side (`ai_title || slug || null`) and the raw
+ * A row of the sessions list. `title` is derived server-side (`ai_title || slug || prompt_title || null`) and the raw
  * columns behind it are deliberately NOT shipped — see the note on `SessionDetailData`, which is the
  * one shape that does carry them.
  */
 export interface SessionSummary {
   id: string;
   title: string | null;
+  /** The title was derived from the session's first prompt because the agent wrote none. Absent from
+   *  an older server or snapshot. */
+  title_derived?: boolean;
   source_id: string | null;
   is_sidechain: number;
   started_at: string | null;
@@ -346,6 +349,8 @@ export interface SessionLink {
 export interface SessionChild {
   id: string;
   title: string | null;
+  /** See {@link SessionSummary.title_derived}. */
+  title_derived?: boolean;
   turn_count: number;
   started_at: string | null;
   /** CSV of canonical model ids — see {@link SessionSummary.models}. */
@@ -416,6 +421,8 @@ export interface SessionDetailData extends SessionRow {
    *  id as ingested (ADR-037), so this names exactly what to add a rate for. */
   unpriced_models: string[];
   title: string | null;
+  /** See {@link SessionSummary.title_derived}. */
+  title_derived?: boolean;
   tool_call_count: number;
   tool_error_count: number;
   tool_rejection_count: number;

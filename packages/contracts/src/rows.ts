@@ -34,6 +34,8 @@ export interface SessionRow {
   project_id: string | null;
   slug: string | null;
   ai_title: string | null;
+  /** A name derived from the session's first prompt (schema v19); absent on an older store. */
+  prompt_title?: string | null;
   cli_version: string | null;
   entrypoint: string | null;
   git_branch: string | null;
