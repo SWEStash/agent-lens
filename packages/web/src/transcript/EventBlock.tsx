@@ -3,8 +3,9 @@ import type { EventNode, ToolCall } from "../api";
 import { fmtDate, fmtTokens, shortModel, tokenSplitTitle, workTokens } from "../format";
 import CopyButton from "../CopyButton";
 import { FlashContext, HideToolsContext, JumpTargetContext, SearchContext } from "./contexts";
+import { parseAgentMessage } from "@agent-lens/transcript-format";
 import { parseCommand, parseTaskNotification } from "./parse";
-import { CollapsibleText, CommandBlock, TaskNotificationBlock } from "./Message";
+import { AgentMessageBlock, CommandBlock, PromptText, TaskNotificationBlock } from "./Message";
 import { fieldMatches, toolMatches } from "./search";
 import { ToolRender, toolVisible } from "./tools";
 
@@ -35,6 +36,9 @@ export function EventBlock({ e }: { e: EventNode }) {
   if (!hasBody) return null;
   const cmd = e.text ? parseCommand(e.text) : null;
   const notif = e.text && !cmd ? parseTaskNotification(e.text) : null;
+  // A subagent's message arrives through the user's prompt queue; it is drawn as its own card. Only
+  // a non-user event qualifies, so a prompt the user typed that starts with the tag stays theirs.
+  const agentMsg = e.text && e.role !== "user" && !cmd && !notif ? parseAgentMessage(e.text) : null;
   // What the message-level copy button grabs: the visible body, else the thinking text.
   const copyText = e.text || e.thinking || "";
   return (
@@ -42,7 +46,7 @@ export function EventBlock({ e }: { e: EventNode }) {
     <div id={"ev-" + e.uuid} className={"event ev-" + who + (flashUuid === e.uuid ? " ev-flagged" : "")}>
       <div className="ev-meta">
         <span className="ev-who">
-          {icon} {who}
+          {agentMsg ? "↩ subagent" : `${icon} ${who}`}
         </span>
         {e.model && <span className="tag">{shortModel(e.model)}</span>}
         {e.is_sidechain ? <span className="tag subagent">subagent</span> : null}
@@ -70,7 +74,16 @@ export function EventBlock({ e }: { e: EventNode }) {
           )}
         </div>
       )}
-      {e.text && (cmd ? <CommandBlock cmd={cmd} /> : notif ? <TaskNotificationBlock n={notif} /> : <CollapsibleText text={e.text} uuid={e.uuid} />)}
+      {e.text &&
+        (cmd ? (
+          <CommandBlock cmd={cmd} />
+        ) : notif ? (
+          <TaskNotificationBlock n={notif} />
+        ) : agentMsg ? (
+          <AgentMessageBlock m={agentMsg} uuid={e.uuid} />
+        ) : (
+          <PromptText text={e.text} uuid={e.uuid} />
+        ))}
       {visibleTools.map((t, i) => (
         <ToolRender key={i} t={t} hideTools={hideTools && !revealed(t)} />
       ))}

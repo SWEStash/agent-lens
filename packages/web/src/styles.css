@@ -430,6 +430,20 @@ table.sessions { width: 100%; border-collapse: collapse; }
 .task-notif-id { font-size: var(--fs-xs); color: var(--muted); }
 .task-notif-summary { margin-top: 4px; font-size: var(--fs-md); color: var(--muted); }
 .task-status { text-transform: lowercase; }
+
+/* A subagent's message (usually its final report) handed back to this session: its own card, so it
+ * never reads as the user speaking. */
+.agent-msg { margin: 4px 0; padding: 7px 10px; border: 1px solid var(--border); border-left: 3px solid var(--muted);
+  border-radius: 6px; background: var(--panel2); }
+.agent-msg-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;
+  font-size: var(--fs-sm); color: var(--muted); }
+.agent-msg-id { font-size: var(--fs-xs); color: var(--muted); }
+
+/* Text the user pasted into a prompt, collapsed to a one-line summary. */
+.pasted { margin: 4px 0; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); }
+.pasted > summary { padding: 4px 10px; cursor: pointer; font-size: var(--fs-sm); color: var(--muted); }
+.pasted-body { margin: 0; padding: 6px 10px; max-height: 360px; overflow: auto; white-space: pre-wrap;
+  font-size: var(--fs-sm); border-top: 1px solid var(--border); }
 .task-status-completed { color: var(--ok, #2e7d32); border-color: var(--ok, #2e7d32); }
 .task-status-failed, .task-status-error { color: var(--err, #c62828); border-color: var(--err, #c62828); }
 

@@ -20,7 +20,7 @@ import {
   HideToolsContext,
   JumpTargetContext,
   SearchContext,
-  WorkflowMapContext,
+  SubagentMapContext, WorkflowMapContext,
   type MsgFormat,
 } from "./transcript/contexts";
 import {
@@ -44,7 +44,7 @@ import { isTypingTarget } from "./transcript/searchKeys";
 export default function SessionView() {
   const { id } = useParams();
   const { hash } = useLocation();
-  const { d, error, wfMap } = useSessionDetail(id);
+  const { d, error, wfMap, subagentMap } = useSessionDetail(id);
   // Turn ids that are collapsed. Empty = all expanded (preserves the prior always-open behavior).
   const [collapsed, setCollapsed] = useResetOn<Set<string>>(id ?? "", new Set());
   // How message bodies render. Defaults to markdown; persisted so the choice sticks across sessions.
@@ -349,6 +349,7 @@ export default function SessionView() {
       />
 
       <WorkflowMapContext.Provider value={wfMap}>
+      <SubagentMapContext.Provider value={subagentMap}>
       <FormatContext.Provider value={format}>
       <HideToolsContext.Provider value={hideTools}>
       <JumpTargetContext.Provider value={targetUuid}>
@@ -390,6 +391,7 @@ export default function SessionView() {
       </JumpTargetContext.Provider>
       </HideToolsContext.Provider>
       </FormatContext.Provider>
+      </SubagentMapContext.Provider>
       </WorkflowMapContext.Provider>
     </div>
   );

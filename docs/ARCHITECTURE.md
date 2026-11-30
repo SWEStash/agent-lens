@@ -27,7 +27,7 @@ flowchart LR
 flowchart TB
   subgraph repo["agent-lens (pnpm monorepo)"]
     CONTRACTS["packages/contracts<br/>pure types, zero runtime<br/>DB rows · API responses"]
-    TFORMAT["packages/transcript-format<br/>node-free, zero deps<br/>command / task-notification tags"]
+    TFORMAT["packages/transcript-format<br/>node-free, zero deps<br/>command / task-notification / agent-message tags"]
     CORE["packages/core<br/>schema (DDL) · types · pricing · markdown<br/>raw_json codec (packRaw/unpackRaw)"]
     INGEST["packages/ingest<br/>parser + engine · ClaudeCodeAdapter<br/>heuristic classifier"]
     SERVER["packages/server<br/>Fastify read-only API"]

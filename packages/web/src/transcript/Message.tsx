@@ -2,7 +2,8 @@ import { useContext, useId, useState } from "react";
 import { Link } from "react-router";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { FormatContext, SearchContext, WorkflowMapContext } from "./contexts";
+import { splitPasted, type AgentMessage } from "@agent-lens/transcript-format";
+import { FormatContext, SearchContext, SubagentMapContext, WorkflowMapContext } from "./contexts";
 import type { ParsedCommand, ParsedTaskNotification } from "./parse";
 import { fieldMatches } from "./search";
 
@@ -48,6 +49,55 @@ export function TaskNotificationBlock({ n }: { n: ParsedTaskNotification }) {
       </div>
       {n.summary && <div className="task-notif-summary">{n.summary}</div>}
     </div>
+  );
+}
+
+/** A subagent's message to this session — usually its final report, handed back when a background
+ * subagent finishes. Claude Code queues it like a prompt the user typed, so it is drawn as its own
+ * card, never as the user speaking. Links to the subagent when its transcript is in the store. */
+export function AgentMessageBlock({ m, uuid }: { m: AgentMessage; uuid: string }) {
+  const sessionId = `agent-${m.agentId}`;
+  const child = useContext(SubagentMapContext).get(sessionId);
+  const name = child?.agent_type ?? child?.title ?? null;
+  return (
+    <div className="agent-msg">
+      <div className="agent-msg-head">
+        <span aria-hidden="true">↩</span>
+        <span>{m.handback ? "Subagent hand-back" : "Message from a subagent"}</span>
+        {name && <span className="tag">{name}</span>}
+        {child ? (
+          <Link className="subagent-link small" to={`/session/${encodeURIComponent(sessionId)}`}>
+            view subagent →
+          </Link>
+        ) : (
+          <code className="agent-msg-id">{m.agentId}</code>
+        )}
+      </div>
+      {m.body && <CollapsibleText text={m.body} uuid={uuid} />}
+    </div>
+  );
+}
+
+/** A user message with any pasted blocks folded away: the words the user typed stay readable, and
+ * each paste collapses to a one-line summary that opens to the full text. */
+export function PromptText({ text, uuid }: { text: string; uuid: string }) {
+  const segments = splitPasted(text);
+  if (segments.length === 1 && segments[0].kind === "text") return <CollapsibleText text={text} uuid={uuid} />;
+  return (
+    <>
+      {segments.map((s, i) =>
+        s.kind === "text" ? (
+          <CollapsibleText key={i} text={s.text} uuid={uuid} />
+        ) : (
+          <details key={i} className="pasted">
+            <summary>
+              📋 pasted text · {s.text.split("\n").length} {s.text.split("\n").length === 1 ? "line" : "lines"}
+            </summary>
+            <pre className="pasted-body">{s.text}</pre>
+          </details>
+        ),
+      )}
+    </>
   );
 }
 

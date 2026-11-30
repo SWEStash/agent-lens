@@ -237,6 +237,12 @@ describe("previewLabel", () => {
     expect(previewLabel("<task-notification></task-notification>")).toBe("🔔 task notification");
   });
 
+  it("labels a subagent hand-back and folds a pasted block's tags, even when the preview cut the close", () => {
+    expect(previewLabel('<agent-message from="abc">\n[Subagent hand-back] …')).toBe("↩ subagent hand-back");
+    expect(previewLabel('see <pasted_content id="1">\nstack trace</pasted_content> why?')).toBe("see 📋 stack trace why?");
+    expect(previewLabel('<pasted_content id="1">\nlong paste cut off at the cap')).toBe("📋 long paste cut off at the cap");
+  });
+
   it("passes ordinary prompt text through unchanged", () => {
     expect(previewLabel("fix the flaky test")).toBe("fix the flaky test");
   });

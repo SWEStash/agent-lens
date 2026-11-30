@@ -1,7 +1,8 @@
-/** The six contexts the transcript tree reads: message format, the Workflow tool-use -> run-id map,
- * the hide-tools toggle, the flash target, the message being jumped to, and the active search.
+/** The seven contexts the transcript tree reads: message format, the Workflow tool-use -> run-id map,
+ * the subagent map, the hide-tools toggle, the flash target, the message being jumped to, and the active search.
  * Provided once by SessionView. */
 import { createContext } from "react";
+import type { SessionChild } from "../api";
 
 /** How message bodies render: "markdown" (formatted, the default) or "raw" (verbatim text).
  * Provided once per SessionView and consumed deep in the tree by message bodies. */
@@ -14,6 +15,11 @@ export const FormatContext = createContext<MsgFormat>("markdown");
  * to the workflow detail page. Tasks with no matching Workflow tool_call (e.g. a plain Agent spawn)
  * just won't resolve a link. */
 export const WorkflowMapContext = createContext<Map<string, string>>(new Map());
+
+/** The session's ingested subagents by session id (`agent-<agentId>`), so an `<agent-message>`
+ * hand-back can link to the subagent that sent it — and fall back to plain text when that subagent's
+ * transcript isn't in the store. */
+export const SubagentMapContext = createContext<Map<string, SessionChild>>(new Map());
 
 /** When true, mechanical tool-call chips (Bash, Edit, Skill, Read, …) are hidden so the transcript
  * reads as just the human-facing conversation. Plans and AskUserQuestion Q&A are kept regardless —

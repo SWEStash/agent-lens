@@ -99,6 +99,33 @@ const QUEUED = file(
       timestamp: "2026-03-03T00:04:00.000Z",
       attachment: { type: "queued_command", prompt: "<task-notification>\n<task-id>abc123</task-id>\n</task-notification>", commandMode: "task-notification" },
     },
+    // A background subagent's final report, handed back through the same queue as a human prompt.
+    {
+      uuid: "q-handback",
+      type: "attachment",
+      timestamp: "2026-03-03T00:04:30.000Z",
+      isMeta: true,
+      attachment: {
+        type: "queued_command",
+        commandMode: "prompt",
+        origin: { kind: "peer", from: "a0123456789abcdef", name: "Explore", handback: true },
+        prompt: '<agent-message from="a0123456789abcdef">\n[Subagent hand-back] The report follows:\n  Found two call sites.\n</agent-message>',
+      },
+    },
+    // The same hand-back from a build that wrote no `origin`: recognized by its tag alone.
+    {
+      uuid: "q-handback-bare",
+      type: "attachment",
+      timestamp: "2026-03-03T00:04:40.000Z",
+      attachment: { type: "queued_command", commandMode: "prompt", prompt: '<agent-message from="afedcba9876543210">\nDone.\n</agent-message>' },
+    },
+    // A hand-back written with no commandMode: still recovered, still not the user.
+    {
+      uuid: "q-handback-nomode",
+      type: "attachment",
+      timestamp: "2026-03-03T00:04:50.000Z",
+      attachment: { type: "queued_command", origin: { kind: "peer", from: "a1111111111111111" }, prompt: '<agent-message from="a1111111111111111">\nok\n</agent-message>' },
+    },
     { uuid: "q-answer", type: "assistant", timestamp: "2026-03-03T00:05:00.000Z", message: { role: "assistant", model: "claude-opus-5", content: [{ type: "text", text: "Answering the queued question too." }] } },
   ),
 );
@@ -135,6 +162,14 @@ describe("queued prompts (mid-flight messages)", () => {
     expect(event("q-queued-arr").role).toBe("user");
     // The notification isn't the user speaking; it keeps its null role.
     expect(event("q-queued-notif").role).toBeNull();
+  });
+
+  it("does not attribute a subagent hand-back to the user, but keeps its text for the card", () => {
+    for (const uuid of ["q-handback", "q-handback-bare", "q-handback-nomode"]) {
+      const e = event(uuid);
+      expect(e.role).toBeNull();
+      expect(e.text).toMatch(/^<agent-message from="/);
+    }
   });
 
   it("flattens a queued prompt sent as content blocks, keeping the text and dropping the image", () => {
