@@ -44,7 +44,7 @@
   },
   "scripts": {
     "build": "tsup && node scripts/copy-web.mjs",
-    "prepack": "pnpm build",
+    "prepack": "pnpm --filter @agent-lens/web build && pnpm build",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json"
   },
   "dependencies": {

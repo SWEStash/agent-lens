@@ -14,7 +14,10 @@ vi.mock("../src/api", async () => {
   return { ...actual, api: (...args: unknown[]) => api(...args), SNAPSHOT: false };
 });
 // Pin the build stamp so the mismatch assertions are about the comparison, not the ambient revision.
-vi.mock("../src/buildInfo", () => ({ BUILD_VERSION: "v9.9.9-test" }));
+vi.mock("../src/buildInfo", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/buildInfo")>()),
+  BUILD_VERSION: "v9.9.9-test",
+}));
 
 import AboutView from "../src/AboutView";
 
@@ -81,6 +84,11 @@ describe("AboutView", () => {
 
   it("stays quiet when the server and UI builds agree", async () => {
     await renderAbout();
+    expect(screen.queryByText(/differs from the server/i)).toBeNull();
+  });
+
+  it("stays quiet when only the tag's v prefix differs (git describe vs npm)", async () => {
+    await renderAbout({ versions: { ...base.versions, app: "9.9.9-test" } });
     expect(screen.queryByText(/differs from the server/i)).toBeNull();
   });
 

@@ -1,8 +1,8 @@
 /**
- * /about — diagnostics (ADR-027). The web mirror of `agent-lens config`, plus versions and storage.
+ * /about: diagnostics (ADR-027). The web mirror of `agent-lens config`, plus versions and storage.
  *
  * Read-only on purpose. Configuration resolves flag > env > config file > default, so an editor here
- * could only ever write the third layer and would silently do nothing for anyone using env vars —
+ * could only ever write the third layer and would silently do nothing for anyone using env vars:
  * so every value shows *where it came from* instead of offering to change it.
  *
  * Never rendered in snapshot mode: /api/about is deliberately not exported (it carries absolute
@@ -10,7 +10,7 @@
  */
 import { useFetch } from "./useFetch";
 import { AsyncBoundary } from "./AsyncBoundary";
-import { BUILD_VERSION } from "./buildInfo";
+import { BUILD_VERSION, sameVersion } from "./buildInfo";
 import { fmtBytes } from "./format";
 import type { AboutResponse, EngineVersion, PathInfo } from "./api";
 
@@ -53,7 +53,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-/** A resolved path plus the layer it came from — `fixed` means not independently relocatable. */
+/** A resolved path plus the layer it came from. `fixed` means not independently relocatable. */
 function PathCell({ info }: { info: PathInfo }) {
   return (
     <>
@@ -74,7 +74,7 @@ function originHelp(origin: PathInfo["origin"]): string {
     case "file":
       return "Set in the config file";
     case "fixed":
-      return "Not independently relocatable — move the whole data dir (ADR-021)";
+      return "Not independently relocatable. Move the whole data dir (ADR-021)";
     default:
       return "Built-in default";
   }
@@ -82,7 +82,7 @@ function originHelp(origin: PathInfo["origin"]): string {
 
 /**
  * A stamped engine: what this build produces, against what actually produced the stored rows.
- * Showing only the build number would answer the less useful question — the point is whether your
+ * Showing only the build number would answer the less useful question. The point is whether your
  * data predates the rules this build has, which is exactly when a re-run is worth doing.
  */
 function Engine({ label, v, what, rerun }: { label: string; v: EngineVersion; what: string; rerun: string }) {
@@ -96,7 +96,7 @@ function Engine({ label, v, what, rerun }: { label: string; v: EngineVersion; wh
           <>No {what} stored yet.</>
         ) : v.stale ? (
           <>
-            Stored {what} came from v{older.join(", v")} — re-run <code>{rerun}</code> to relabel with v
+            Stored {what} came from v{older.join(", v")}. Re-run <code>{rerun}</code> to relabel with v
             {v.expected}.
           </>
         ) : (
@@ -114,7 +114,7 @@ export default function AboutView() {
     <div className="about">
       <h1>About</h1>
       <p className="muted">
-        Diagnostics for this install. Configuration is shown read-only — it resolves{" "}
+        Diagnostics for this install. Configuration is shown read-only. It resolves{" "}
         <code>flag &gt; env &gt; config file &gt; default</code>, so change it with{" "}
         <code>agent-lens config</code>, an env var, or the config file.
       </p>
@@ -131,11 +131,11 @@ export default function AboutView() {
                     {a.versions.app_source === "unknown" && (
                       <span className="muted">
                         {" "}
-                        — no npm metadata and no git tag reachable; this is an unreleased or archive build
+                        (no npm metadata and no git tag reachable; this is an unreleased or archive build)
                       </span>
                     )}
                   </Row>
-                  {BUILD_VERSION !== a.versions.app && (
+                  {!sameVersion(BUILD_VERSION, a.versions.app) && (
                     <Row label="Web build">
                       {BUILD_VERSION}{" "}
                       <span className="warn-tag" role="status">
@@ -143,7 +143,7 @@ export default function AboutView() {
                       </span>
                       <div className="muted">
                         The page you are looking at was built from a different revision than the server
-                        serving it — usually a service still running an older install. Restart the server
+                        serving it, usually a service still running an older install. Restart the server
                         {a.server.restart_command ? (
                           <>
                             {" "}
@@ -189,7 +189,7 @@ export default function AboutView() {
               <table className="kv">
                 <tbody>
                   <Row label="Config file">
-                    {a.paths.config_file ? <code className="path">{a.paths.config_file}</code> : <span className="muted">none — using built-in defaults</span>}
+                    {a.paths.config_file ? <code className="path">{a.paths.config_file}</code> : <span className="muted">none, using built-in defaults</span>}
                   </Row>
                   <Row label="Data dir"><PathCell info={a.paths.data_dir} /></Row>
                   <Row label="Archive"><PathCell info={a.paths.archive} /></Row>
@@ -210,7 +210,7 @@ export default function AboutView() {
                   </Row>
                   <Row label="Network">
                     {a.server.loopback_only ? (
-                      "Loopback only — not reachable from other machines"
+                      "Loopback only, not reachable from other machines"
                     ) : (
                       <>
                         <span className="warn-tag">non-loopback bind</span>
@@ -245,16 +245,16 @@ export default function AboutView() {
             </section>
 
             <section>
-              <h2 className="section-label">Pricing</h2>
+              <h2 className="section-label">Cost estimation</h2>
               <table className="kv">
                 <tbody>
-                  <Row label="Models priced">
+                  <Row label="Models with rates">
                     {a.pricing.models}{" "}
                     <span className="origin-tag" data-tip={originHelp(a.pricing.origin)}>
                       {a.pricing.origin}
                     </span>
                     <div className="muted">
-                      Cost is estimated from token counts at API list prices — never read from the
+                      Cost is estimated from token counts at API list prices, never read from the
                       transcripts, which do not record it. Override or add rates with a{" "}
                       <code>pricing</code> block in the config file.
                     </div>
@@ -285,7 +285,7 @@ export default function AboutView() {
                   )}
                   <Row label="Unpriced models">
                     {a.pricing.unpriced.length === 0 ? (
-                      <span className="muted">None — every model in this store has a rate</span>
+                      <span className="muted">None. Every model in this store has a rate</span>
                     ) : (
                       <>
                         <span className="warn-tag" role="status">
@@ -337,7 +337,7 @@ export default function AboutView() {
                       Transcript bytes read into the database
                       {a.storage.last_ingested ? `, as of the last ingest (${new Date(a.storage.last_ingested).toLocaleString()})` : ""}.
                       Excludes anything in the archive that has not been ingested, such as{" "}
-                      <code>.versions/</code> retention snapshots — so it is not the archive folder&rsquo;s
+                      <code>.versions/</code> retention snapshots, so it is not the archive folder&rsquo;s
                       size on disk.
                     </div>
                   </Row>
