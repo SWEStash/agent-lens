@@ -17,7 +17,7 @@
  * They are honored at every stage — collect (not mirrored), ingest (not stored / pruned), corpus.
  */
 import { expandPath } from "./paths.js";
-import { readConfigFile } from "./config.js";
+import { readConfigFile, type AgentLensConfigFile } from "./config.js";
 import { UserError } from "./user-error.js";
 
 export interface Source {
@@ -75,4 +75,30 @@ export function loadExcludes(): string[] {
     }
   }
   return out;
+}
+
+/** Sessions run at or under `folder` belong to `project` (ADR-044). Both are expanded real paths. */
+export interface ProjectFolder {
+  folder: string;
+  project: string;
+}
+
+/**
+ * Resolve the config's `projectFolders` map (`{ "<folder>": "<project>" }`). Throws on a malformed
+ * mapping: dropping it would file sessions under the wrong project without a word. Like the config's
+ * `exclude`, it is ignored in the legacy CLAUDE_DIR mode.
+ */
+export function loadProjectFolders(cfg?: AgentLensConfigFile | null): ProjectFolder[] {
+  if (cfg === undefined) cfg = process.env.CLAUDE_DIR ? null : readConfigFile();
+  const map = cfg?.projectFolders;
+  if (map === undefined || map === null) return [];
+  if (typeof map !== "object" || Array.isArray(map)) {
+    throw new UserError('invalid projectFolders in the config file: expected { "<folder>": "<project path>" }');
+  }
+  return Object.entries(map).map(([folder, project]) => {
+    if (!folder.trim() || typeof project !== "string" || !project.trim()) {
+      throw new UserError(`invalid projectFolders entry '${folder}' in the config file: expected a folder and a project path`);
+    }
+    return { folder: expandPath(folder.trim()), project: expandPath(project.trim()) };
+  });
 }

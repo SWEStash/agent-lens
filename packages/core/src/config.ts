@@ -21,6 +21,8 @@ import { UserError } from "./user-error.js";
 export interface AgentLensConfigFile {
   sources?: unknown[];
   exclude?: unknown[];
+  /** Folder → the project its sessions belong to (ADR-044). Read by loadProjectFolders in sources.ts. */
+  projectFolders?: unknown;
   /** SQLite store path. Top-level, not under `server`: ingest and export read it too. */
   db?: string;
   server?: { port?: number; host?: string };
@@ -91,7 +93,7 @@ export function installPricing(cfg?: AgentLensConfigFile | null): ResolvedPricin
 
 /**
  * Read + parse the resolved config file once, or null when none exists. Shared by `sources.ts`
- * (sources/exclude) and this module (server settings) so the JSON is read a single time per call.
+ * (sources/exclude/projectFolders) and this module (server settings) so the JSON is read a single time per call.
  */
 export function readConfigFile(): AgentLensConfigFile | null {
   const repoRoot = findRepoRoot();
