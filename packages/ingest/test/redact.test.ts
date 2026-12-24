@@ -266,3 +266,11 @@ describe("redactor — PR and branch links (ADR-041)", () => {
     expect(out.toolUseResult).not.toHaveProperty("gitOperation");
   });
 });
+
+describe("session names", () => {
+  it("replaces the name a session was given, keeping the record", () => {
+    const out = new Redactor().line({ type: "custom-title", customTitle: "Fix Acme's billing", sessionId: "s1" }) as Record<string, unknown>;
+    expect(out).toMatchObject({ type: "custom-title", customTitle: "Redacted name" });
+    expect(JSON.stringify(out)).not.toContain("Acme");
+  });
+});

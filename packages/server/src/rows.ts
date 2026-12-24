@@ -43,6 +43,7 @@ export interface ModelRow {
 export interface SessionListRow {
   id: string;
   worktree: string | null;
+  custom_title: string | null;
   ai_title: string | null;
   prompt_title: string | null;
   slug: string | null;
@@ -128,6 +129,7 @@ export interface CategoryRow {
 /** The spawning parent: the parent session's title columns plus the launching turn's sequence. */
 export interface SessionParentRow {
   id: string;
+  custom_title: string | null;
   ai_title: string | null;
   prompt_title: string | null;
   slug: string | null;
@@ -138,6 +140,7 @@ export interface SessionParentRow {
  *  `NULL AS …` stand-ins when that table is absent, so they are always present (see `metaProjection`). */
 export interface SessionChildRow {
   id: string;
+  custom_title: string | null;
   ai_title: string | null;
   prompt_title: string | null;
   slug: string | null;
@@ -153,6 +156,7 @@ export interface SessionChildRow {
 /** A workflow run's subagent: `SessionChildRow`'s columns plus the wall-clock span the run page shows. */
 export interface WorkflowAgentRow {
   id: string;
+  custom_title: string | null;
   ai_title: string | null;
   prompt_title: string | null;
   slug: string | null;
@@ -176,9 +180,7 @@ export interface WorkflowLaunchRow {
   input_json: string | null;
   parent_session_id: string;
   turn_seq: number | null;
-  parent_ai_title: string | null;
-  parent_prompt_title: string | null;
-  parent_slug: string | null;
+  parent_title: string | null;
 }
 
 /** The runner's own result sidecar (`workflow_results`), JSON columns still packed. */
@@ -211,6 +213,7 @@ export interface SkillListRow {
 /** A session that fired a skill, before its display `title` is derived. */
 export interface SkillSessionRow {
   id: string;
+  custom_title: string | null;
   ai_title: string | null;
   prompt_title: string | null;
   slug: string | null;
@@ -234,6 +237,7 @@ export interface FileTimelineRow {
   lines_removed: number | null;
   timestamp: string | null;
   project_id: string | null;
+  custom_title: string | null;
   ai_title: string | null;
   prompt_title: string | null;
   slug: string | null;

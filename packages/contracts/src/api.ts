@@ -198,8 +198,8 @@ export interface Source {
 // ---- Sessions list ------------------------------------------------------
 
 /**
- * A row of the sessions list. `title` is derived server-side (`ai_title || slug || prompt_title || null`) and the raw
- * columns behind it are deliberately NOT shipped — see the note on `SessionDetailData`, which is the
+ * A row of the sessions list. `title` is derived server-side (`custom_title || ai_title || slug ||
+ * prompt_title || null`) and the raw columns behind it are deliberately NOT shipped — see the note on `SessionDetailData`, which is the
  * one shape that does carry them.
  */
 export interface SessionSummary {
