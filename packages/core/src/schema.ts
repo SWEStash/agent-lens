@@ -19,7 +19,7 @@
  * Bump SCHEMA_VERSION on any DDL change.
  */
 
-export const SCHEMA_VERSION = 20;
+export const SCHEMA_VERSION = 21;
 
 /**
  * Refresh the query planner's statistics. Run by ingest after every write pass. Without
@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   source_id         TEXT REFERENCES sources(id),
   project_id        TEXT REFERENCES projects(id),
   slug              TEXT,
+  custom_title      TEXT,               -- the name the session was given (claude --name, /rename); wins over every other title
   ai_title          TEXT,
   prompt_title      TEXT,               -- a name derived from the session's first prompt, for when the agent wrote no ai_title/slug; derived in rebuildDerived
   cli_version       TEXT,

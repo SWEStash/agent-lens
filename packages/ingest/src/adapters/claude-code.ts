@@ -326,6 +326,7 @@ export class ClaudeCodeAdapter implements SourceAdapter {
     if (asString(r.entrypoint)) meta.entrypoint = r.entrypoint;
     if (asString(r.gitBranch)) meta.git_branch = r.gitBranch;
     if (typeof r.isSidechain === "boolean") meta.is_sidechain = r.isSidechain;
+    if (r.type === "custom-title" && asString(r.customTitle)) meta.custom_title = r.customTitle;
     if (r.type === "ai-title" && asString(r.aiTitle)) meta.ai_title = r.aiTitle;
     if (r.type === "continued-in" && asString(r.continuedInSessionId)) meta.continued_in_session_id = r.continuedInSessionId;
 

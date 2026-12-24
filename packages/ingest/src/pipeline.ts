@@ -715,12 +715,15 @@ export function prepareStatements(db: DB): IngestStatements {
                                 THEN excluded.first_pushed_at ELSE first_pushed_at END`,
     ),
     upsertSession: db.prepare(
-      `INSERT INTO sessions (id, agent_id, source_id, project_id, slug, ai_title, cli_version, entrypoint, git_branch, worktree, spawn_parent_id, workflow_run_id)
-       VALUES (@id, @agent_id, @source_id, @project_id, @slug, @ai_title, @cli_version, @entrypoint, @git_branch, @worktree, @spawn_parent_id, @workflow_run_id)
+      `INSERT INTO sessions (id, agent_id, source_id, project_id, slug, custom_title, ai_title, cli_version, entrypoint, git_branch, worktree, spawn_parent_id, workflow_run_id)
+       VALUES (@id, @agent_id, @source_id, @project_id, @slug, @custom_title, @ai_title, @cli_version, @entrypoint, @git_branch, @worktree, @spawn_parent_id, @workflow_run_id)
        ON CONFLICT(id) DO UPDATE SET
          source_id = COALESCE(excluded.source_id, source_id),
          project_id = COALESCE(excluded.project_id, project_id),
          slug = COALESCE(excluded.slug, slug),
+         -- a .versions/ copy is older than the mirror and is ingested after it, so it only fills a gap
+         custom_title = CASE WHEN @is_version THEN COALESCE(custom_title, excluded.custom_title)
+                             ELSE COALESCE(excluded.custom_title, custom_title) END,
          ai_title = COALESCE(excluded.ai_title, ai_title),
          cli_version = COALESCE(excluded.cli_version, cli_version),
          entrypoint = COALESCE(excluded.entrypoint, entrypoint),
@@ -888,6 +891,8 @@ export function ingestFile(
       source_id: file.sourceId,
       project_id: project,
       slug: sessionMeta.slug ?? null,
+      custom_title: sessionMeta.custom_title ?? null,
+      is_version: file.isVersion ? 1 : 0,
       ai_title: sessionMeta.ai_title ?? null,
       cli_version: sessionMeta.cli_version ?? null,
       entrypoint: sessionMeta.entrypoint ?? null,

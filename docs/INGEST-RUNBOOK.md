@@ -55,6 +55,8 @@ when parser or classifier logic changes. Run `--full` for that.
   its id. v20 records the git worktree each session ran in
   ([ADR-043](decisions/ADR-043-worktree-sessions-fold-into-their-repository.md)); worktree projects
   fold into their repository on the next ingest, but the worktree chip needs the rebuild.
+  v21 reads the name a session was given with `claude --name` or `/rename`; until you rebuild, it
+  shows the title it had.
 - After a parser or classifier change that should apply to all history. This includes the ADR-019
   fix that maps a tool result's `is_error` to `status='error'`.
 - To recover from any doubt about derived tables. The archive rebuilds a clean store.
