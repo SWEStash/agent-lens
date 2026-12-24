@@ -203,6 +203,7 @@ export class Redactor {
     if (typeof rec.cwd === "string") out.cwd = this.path(rec.cwd);
     if (typeof rec.gitBranch === "string") out.gitBranch = this.ident("branch", rec.gitBranch);
     if (typeof rec.slug === "string") out.slug = this.ident("slug", rec.slug);
+    if (rec.type === "custom-title") out.customTitle = "Redacted name";
     if (rec.type === "ai-title") out.aiTitle = "Redacted session";
     // PR links (ADR-041): the number survives, the repository is pseudonymized, the URL is dropped
     // (the leak scan rejects any URL, and the repository comes from the pseudonym instead).

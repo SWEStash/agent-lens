@@ -44,6 +44,8 @@ export interface ToolResultPatch {
 export interface SessionMeta {
   cwd?: string;
   slug?: string;
+  /** The name the session was given, as opposed to one the agent wrote. */
+  custom_title?: string;
   ai_title?: string;
   cli_version?: string;
   entrypoint?: string;

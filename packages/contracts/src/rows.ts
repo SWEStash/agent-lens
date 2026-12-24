@@ -33,6 +33,8 @@ export interface SessionRow {
   source_id: string | null;
   project_id: string | null;
   slug: string | null;
+  /** The name the session was given with `--name` or `/rename` (schema v21); absent on an older store. */
+  custom_title?: string | null;
   ai_title: string | null;
   /** The git worktree the session ran in (schema v20, ADR-043); absent on an older store. */
   worktree?: string | null;

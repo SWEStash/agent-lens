@@ -3,7 +3,7 @@
  * key and the findings list's `session_title` follow the same rule.
  */
 import { describe, it, expect } from "vitest";
-import { listSessions, listFindings } from "../dist/db.js";
+import { getSession, listSessions, listFindings } from "../dist/db.js";
 import { freshDb, addSession } from "./helpers/seed.js";
 
 function seed() {
@@ -73,5 +73,42 @@ describe("prompt-derived title", () => {
     db.exec("ALTER TABLE sessions DROP COLUMN prompt_title");
     const rows = listSessions(db, { sort: "title", q: "", limit: 50, offset: 0 }).sessions;
     expect(byId(rows)["from-prompt"]).toEqual([null, false]);
+  });
+});
+
+describe("given name (custom_title)", () => {
+  function seedNamed() {
+    const db = freshDb();
+    addSession(db, "given", { title: "agent wrote this" });
+    addSession(db, "agent", { title: "beta" });
+    db.exec(`UPDATE sessions SET custom_title = '#42 plan', slug = 'my-slug', prompt_title = 'first prompt' WHERE id = 'given'`);
+    return db;
+  }
+
+  it("wins over the ai_title, the slug and the prompt title, and is not derived", () => {
+    const rows = listSessions(seedNamed(), { sort: "title", dir: "asc", limit: 50, offset: 0 }).sessions;
+    expect(rows.map((s) => [s.id, s.title, s.title_derived])).toEqual([
+      ["given", "#42 plan", false],
+      ["agent", "beta", false],
+    ]);
+  });
+
+  it("finds a session by its given name", () => {
+    expect(listSessions(seedNamed(), { q: "42 plan", limit: 50, offset: 0 }).sessions.map((s) => s.id)).toEqual(["given"]);
+  });
+
+  it("titles the session view and a finding", () => {
+    const db = seedNamed();
+    db.exec(`INSERT INTO findings (id, session_id, rule_id, category, severity, title, evidence, detector_version)
+             VALUES ('f1','given','R1','exec','low','t','e',1)`);
+    expect(getSession(db, "given")!.session).toMatchObject({ title: "#42 plan", title_derived: false });
+    expect(listFindings(db, { limit: 50, offset: 0 }).findings.map((f) => f.session_title)).toEqual(["#42 plan"]);
+  });
+
+  it("serves a pre-v21 store with the titles it had", () => {
+    const db = seedNamed();
+    db.exec("ALTER TABLE sessions DROP COLUMN custom_title");
+    expect(listSessions(db, { sort: "title", dir: "asc", q: "agent wrote", limit: 50, offset: 0 }).sessions.map((s) => s.title)).toEqual(["agent wrote this"]);
+    expect(getSession(db, "given")!.session.title).toBe("agent wrote this");
   });
 });

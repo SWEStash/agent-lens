@@ -6,20 +6,25 @@ import { canonModelSql, queryAll, queryGet } from "../sql-util.js";
 
 export type DB = DatabaseSync;
 
-/** A session's display title: its AI title, else its slug, else the name derived from its first
- *  prompt. `||`, not `??` — an empty ai_title falls through too, matching the SQL sort key
- *  (`titleSortSql`). */
-export const displayTitle = (aiTitle: string | null, slug: string | null, promptTitle: string | null = null): string | null =>
-  aiTitle || slug || promptTitle || null;
+/** The columns a session's title is chosen from, as `titleCols` selects them. */
+export interface TitleParts {
+  custom_title?: string | null;
+  ai_title: string | null;
+  slug: string | null;
+  prompt_title?: string | null;
+}
 
-/** `title` plus whether it was derived from a prompt rather than written by the agent, so the UI can
- *  style a derived name as one. */
-export function sessionTitle(r: { ai_title: string | null; slug: string | null; prompt_title?: string | null }): {
-  title: string | null;
-  title_derived: boolean;
-} {
-  const title = displayTitle(r.ai_title, r.slug, r.prompt_title ?? null);
-  return { title, title_derived: title != null && !r.ai_title && !r.slug };
+/** A session's display title: the name it was given, else its AI title, else its slug, else the name
+ *  derived from its first prompt. `||`, not `??`: an empty title falls through too, matching the SQL
+ *  sort key (`titleSql`). */
+export const displayTitle = (r: TitleParts): string | null =>
+  r.custom_title || r.ai_title || r.slug || r.prompt_title || null;
+
+/** `title` plus whether it was derived from a prompt rather than written by the user or the agent, so
+ *  the UI can style a derived name as one. */
+export function sessionTitle(r: TitleParts): { title: string | null; title_derived: boolean } {
+  const title = displayTitle(r);
+  return { title, title_derived: title != null && !r.custom_title && !r.ai_title && !r.slug };
 }
 
 const sessionColumnsCache = new WeakMap<DB, Set<string>>();
@@ -38,12 +43,19 @@ function sessionCol(db: DB, alias: string, name: string): string {
 /** `<alias>.prompt_title` (schema v19); NULL before, so unnamed sessions show their id as before. */
 export const promptTitleCol = (db: DB, alias: string): string => sessionCol(db, alias, "prompt_title");
 
+/** `<alias>.custom_title` (schema v21); NULL before, so a named session shows the title it had. */
+export const customTitleCol = (db: DB, alias: string): string => sessionCol(db, alias, "custom_title");
+
+/** The select list behind `TitleParts`. */
+export const titleCols = (db: DB, alias: string): string =>
+  `${customTitleCol(db, alias)} AS custom_title, ${alias}.ai_title, ${alias}.slug, ${promptTitleCol(db, alias)} AS prompt_title`;
+
 /** `<alias>.worktree` (schema v20, ADR-043); NULL before, so no session shows a worktree. */
 export const worktreeCol = (db: DB, alias: string): string => sessionCol(db, alias, "worktree");
 
 /** The SQL twin of `displayTitle`, for sorting by title and for selecting one. */
 export const titleSql = (db: DB, alias: string): string =>
-  `COALESCE(NULLIF(${alias}.ai_title, ''), ${alias}.slug, ${promptTitleCol(db, alias)})`;
+  `COALESCE(NULLIF(${customTitleCol(db, alias)}, ''), NULLIF(${alias}.ai_title, ''), ${alias}.slug, ${promptTitleCol(db, alias)})`;
 
 /** The `models` column of a session row: the distinct canonical model ids it spent tokens under. */
 export const SESSION_MODELS_SQL = `(SELECT GROUP_CONCAT(DISTINCT ${canonModelSql("model")}) FROM token_usage t WHERE t.session_id = s.id) AS models`;
