@@ -25,12 +25,29 @@ agent-lens collect --then-ingest
 ```
 
 Upgrades never destroy data. The archive is the source of truth and the database is derived from
-it. A normal `ingest` applies additive schema changes on its own. Run `agent-lens ingest --full`
-only when release notes ask for it.
+it.
+
+**When the release changes the database schema**, every ingest refuses the old store until you
+rebuild. The collector still copies new sessions to the archive, so none are lost, but its runs end
+in this error:
+
+```text
+ingest: schema mismatch — DB is v20, this build expects v21. Run 'agent-lens ingest --full' to rebuild.
+```
+
+Run `agent-lens ingest --full` once. It rereads the whole archive (about 25 minutes for one of 14 GB)
+and needs free disk space of about the size of the store. The server shows the old data until it
+finishes, and triage (`triage.db`) is kept. The release notes don't always say a rebuild is needed,
+so go by the message above, or by *Schema stale* on the About page.
 
 If you run the services, restart the server after upgrading so the new code is live
 (`systemctl --user restart agent-lens-server.service` on Linux, or restart the launchd or Task
 Scheduler entry). The collector picks up the new binary on its next run.
+
+**When Node itself changes**, for example a new version through a version manager such as mise or
+nvm, reinstall Agent Lens under the new Node, run `agent-lens service install` again, and restart
+the server. The services start the Node binary and the installed package by absolute path, so they
+keep pointing at the old ones otherwise.
 
 ### After an upgrade, check the About page
 
