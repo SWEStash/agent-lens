@@ -185,3 +185,4 @@ erDiagram
 | [041](decisions/ADR-041-session-pr-and-branch-links.md) | Sessions record the PRs and branches they touched, read from the transcript; keyed by repository and number |
 | [042](decisions/ADR-042-cli-read-surface.md) | The CLI answers questions from the store through the server's queries; JSON is the API contract; the terminal browser is our own module |
 | [043](decisions/ADR-043-worktree-sessions-fold-into-their-repository.md) | A session run in a git worktree belongs to the worktree's repository; the worktree is a chip on the session |
+| [044](decisions/ADR-044-configured-project-folders.md) | A config key maps a folder to the project its sessions belong to, for separate clones |

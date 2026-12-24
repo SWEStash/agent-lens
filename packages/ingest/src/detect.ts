@@ -13,7 +13,8 @@
  */
 import { createHash } from "node:crypto";
 import { posix as path } from "node:path";
-import { transaction, bumpSeverity, SECRET_PATTERNS, type Severity, type SecurityCategoryKey } from "@agent-lens/core";
+import { transaction, bumpSeverity, SECRET_PATTERNS, type ProjectFolder, type Severity, type SecurityCategoryKey } from "@agent-lens/core";
+import { isWithin } from "./canonicalize.js";
 import type { DB } from "./db.js";
 import { createDirtySet } from "./dirtyset.js";
 import { parseShellWrites } from "./shellwrites.js";
@@ -51,7 +52,7 @@ export interface RuleContext {
   resultSummary: string | null;
   status: string | null; // success | error | ...
   projectPath: string | null; // the session's cwd, for outside-project checks
-  ownedConfigDirs: string[]; // agent config roots (from the `sources` table) the agent legitimately owns
+  ownedConfigDirs: string[]; // agent config roots (from the `sources` table) the agent legitimately owns, plus the project's mapped folders
 }
 
 export interface RuleMatch {
@@ -674,7 +675,7 @@ interface ToolRow {
  * Deterministic; safe to run repeatedly. `dirty` (the expanded id set rebuildDerived returns) scopes an
  * incremental run to the touched sessions via delete-then-insert; null/undefined → scan everything.
  */
-export function detect(db: DB, dirty?: Set<string> | null): { count: number; version: number } {
+export function detect(db: DB, dirty?: Set<string> | null, folders: ProjectFolder[] = []): { count: number; version: number } {
   const incremental = dirty != null;
   if (dirty != null) createDirtySet(db, "_dirty_sec", dirty);
   const scope = incremental ? " WHERE tc.session_id IN (SELECT id FROM _dirty_sec)" : "";
@@ -685,6 +686,17 @@ export function detect(db: DB, dirty?: Set<string> | null): { count: number; ver
   const ownedConfigDirs = (db.prepare("SELECT config_dir FROM sources WHERE config_dir IS NOT NULL").all() as Array<{ config_dir: string }>)
     .map((r) => r.config_dir.replace(/\/$/, ""))
     .filter(Boolean);
+
+  // Folders the config maps to a project (ADR-044) are part of it: a session there writes to its own clone.
+  const ownedByProject = new Map<string | null, string[]>();
+  const ownedDirs = (project: string | null): string[] => {
+    let dirs = ownedByProject.get(project);
+    if (!dirs) {
+      const mapped = project ? folders.filter((f) => isWithin(f.project, project)).map((f) => f.folder) : [];
+      ownedByProject.set(project, (dirs = [...ownedConfigDirs, ...mapped]));
+    }
+    return dirs;
+  };
 
   // Project path per (scoped) session — for outside-project checks.
   const projPath = new Map<string, string>();
@@ -717,7 +729,8 @@ export function detect(db: DB, dirty?: Set<string> | null): { count: number; ver
   const tx = transaction(db, () => {
     db.exec(delScope);
     for (const row of rows) {
-      const ctx = buildContext(row, projPath.get(row.session_id) ?? null, ownedConfigDirs);
+      const project = projPath.get(row.session_id) ?? null;
+      const ctx = buildContext(row, project, ownedDirs(project));
       for (const rule of RULES) {
         if (!appliesTo(rule, ctx.toolName)) continue;
         const m = rule.test(ctx);

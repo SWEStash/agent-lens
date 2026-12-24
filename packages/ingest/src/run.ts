@@ -12,6 +12,7 @@ import {
   costForUsage,
   installPricing,
   loadExcludes,
+  loadProjectFolders,
   loadSources,
   rateForModel,
   resolveArchiveDir,
@@ -323,10 +324,11 @@ export function runIngest(argv: string[] = process.argv.slice(2)): void {
 function runDerivedPasses(db: DB, scope: Set<string> | null) {
   // Canonical project roots (ADR-023) first: classify, detect and file changes all read the session's
   // project path. Global (the table is a few dozen rows), so an existing DB heals without --full.
-  canonicalizeProjects(db);
+  const folders = loadProjectFolders();
+  canonicalizeProjects(db, { folders });
   return {
     classified: classify(db, scope), // heuristic categories (ADR-004)
-    detected: detect(db, scope), // security findings (ADR-017)
+    detected: detect(db, scope, folders), // security findings (ADR-017)
     errors: classifyErrors(db, scope), // error_type on errored tool calls
     fileChanges: deriveFileChanges(db, scope), // file provenance (ADR-022), incl. Bash shell writes
   };

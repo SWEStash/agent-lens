@@ -461,6 +461,26 @@ describe("privilege / guardrail-bypass rules (OWASP LLM06)", () => {
   });
 });
 
+describe("write_outside_project with projectFolders (ADR-044)", () => {
+  it("does not flag writes in a folder mapped to the session's project, and still flags other folders", () => {
+    const db = freshDb();
+    const folders = [
+      { folder: "/home/u/proj-items", project: "/home/u/proj" },
+      { folder: "/home/u/other-items", project: "/home/u/other" },
+    ];
+    addSession(db, "s", "/home/u/proj");
+    const flagged = (file: string) => {
+      const id = addTool(db, "s", "Write", { input: { file_path: file, content: "x" } });
+      return () => findingsFor(db, id).some((f) => f.rule_id === "privilege.write_outside_project");
+    };
+    const inClone = flagged("/home/u/proj-items/item-1/src/x.ts");
+    const inOther = flagged("/home/u/other-items/item-1/src/x.ts");
+    const system = flagged("/etc/acme/agent.conf");
+    detect(db, null, folders);
+    expect([inClone(), inOther(), system()]).toEqual([false, true, true]);
+  });
+});
+
 describe("severity modifiers & determinism", () => {
   it("de-escalates a failed (error) tool call one band and marks it attempted", () => {
     const ok = bashFindings("rm -rf ./x");

@@ -213,3 +213,49 @@ describe("worktrees fold into their repository (ADR-043)", () => {
     expect(paths(db)).toEqual([join(home, "app")]);
   });
 });
+
+describe("projectFolders mapping (ADR-044)", () => {
+  const map = (folder: string, project: string) => [{ folder: join(root, folder), project: join(root, project) }];
+
+  it("folds a clone under a mapped folder into the project, though it has its own .git directory", () => {
+    mkdirSync(join(root, "repo-items", "item-1", ".git"), { recursive: true });
+    const db = freshDb();
+    addProject(db, join(root, "repo-items", "item-1"));
+    canonicalizeProjects(db, { homeDir: root, folders: map("repo-items", "repo") });
+    expect(paths(db)).toEqual([join(root, "repo")]);
+  });
+
+  it("folds a deleted clone, and a session in a subdirectory of one", () => {
+    const db = freshDb();
+    addProject(db, join(root, "repo-items", "gone"));
+    addProject(db, join(root, "repo-items", "gone", "src"));
+    canonicalizeProjects(db, { homeDir: root, folders: map("repo-items", "repo") });
+    expect(paths(db)).toEqual([join(root, "repo")]);
+  });
+
+  it("leaves a sibling folder that only shares the name's prefix alone", () => {
+    const db = freshDb();
+    addProject(db, join(root, "repo-items-old", "item-1"));
+    canonicalizeProjects(db, { homeDir: root, folders: map("repo-items", "repo") });
+    expect(paths(db)).toEqual([join(root, "repo-items-old", "item-1")]);
+  });
+
+  it("resolves the mapped project to its own root, and prefers the longest folder", () => {
+    const db = freshDb();
+    addProject(db, join(root, "tasks", "a"));
+    addProject(db, join(root, "tasks", "inner", "b"));
+    canonicalizeProjects(db, {
+      homeDir: root,
+      folders: [...map("tasks", "repo/packages/lib"), ...map("tasks/inner", "ws/inner")],
+    });
+    expect(paths(db)).toEqual([join(root, "repo"), join(root, "ws", "inner")]);
+  });
+
+  it("keeps a project that sits inside the folder mapped to it", () => {
+    const db = freshDb();
+    addProject(db, join(root, "ws", "inner"));
+    addProject(db, join(root, "ws", "task-1"));
+    canonicalizeProjects(db, { homeDir: root, folders: map("ws", "ws/inner") });
+    expect(paths(db)).toEqual([join(root, "ws", "inner")]);
+  });
+});

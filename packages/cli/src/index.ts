@@ -11,6 +11,7 @@ import {
   acquireLock,
   collectAll,
   findRepoRoot,
+  loadProjectFolders,
   loadSources,
   parseHours,
   parseTargets,
@@ -280,6 +281,9 @@ cli
     if (pricing.invalid.length) console.log(`  ignored (bad)    ${pricing.invalid.join(", ")}`);
     console.log("\nSources");
     for (const s of loadSources()) console.log(`  ${s.label.padEnd(14)} ${s.configDir}  (${s.agent})`);
+    const folders = loadProjectFolders();
+    if (folders.length) console.log("\nProject folders");
+    for (const f of folders) console.log(`  ${f.folder}  →  ${f.project}`);
   });
 
 cli.help();

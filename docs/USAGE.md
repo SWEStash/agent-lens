@@ -123,6 +123,27 @@ paths for a single run:
 AGENT_LENS_EXCLUDE="$HOME/scratch" agent-lens ingest
 ```
 
+### Group clones under one project
+
+A session belongs to the git repository it ran in, and a worktree belongs to its main repository.
+Some tools run each task in a separate clone instead, such as `~/code/acme-items/item-42`, and
+nothing in a clone says which project it is for. Map the folder that holds the clones to the project:
+
+```jsonc
+{
+  "sources": [ /* … */ ],
+  "projectFolders": { "~/code/acme-items": "~/code/acme" }
+}
+```
+
+Every session run in that folder or below it is filed under `~/code/acme`, even after its clone is
+deleted. When folders overlap, the longest one wins. `agent-lens config` lists the mappings.
+
+- **After adding a mapping**, the next `agent-lens ingest` moves the sessions already stored.
+- **After changing or removing one**, run `agent-lens ingest --full`, since a session already moved
+  stays where it is.
+- **`exclude` is separate.** Excluding `~/code/acme` doesn't exclude the clones mapped to it.
+
 ### Model pricing
 
 Cost is an estimate at API list prices, computed from token counts when you view it. A model missing

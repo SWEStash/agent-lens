@@ -18,6 +18,9 @@
  *      while subagent-only landing spots (spawn cwds, deleted eval/worktree dirs) always fold.
  *   3. Neither → keep the raw cwd (includes $HOME itself and deleted human-opened projects).
  *
+ * Ahead of everything, a path at or under a folder the config maps (`projectFolders`, ADR-044) resolves
+ * to the mapped project. By path alone, so it holds for separate clones, live or deleted.
+ *
  * Ahead of rule 1, a git worktree resolves to the repository it belongs to (ADR-043, `worktreeOf`):
  * by path for Claude Code's `<repo>/.claude/worktrees/<name>`, live or deleted, and by the worktree's
  * `.git` file for one elsewhere that still exists.
@@ -31,7 +34,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
-import { transaction } from "@agent-lens/core";
+import { transaction, type ProjectFolder } from "@agent-lens/core";
 import type { DB } from "./db.js";
 
 /** A project's id: a hash of agent + path, so ingest (pipeline.ts) and canonicalization mint the same
@@ -41,6 +44,9 @@ export function projectId(agentId: string, path: string): string {
 }
 
 const strip = (p: string) => (p.length > 1 ? p.replace(/\/$/, "") : p);
+
+/** Whether `path` is `dir` or below it. */
+export const isWithin = (path: string, dir: string): boolean => path === dir || path.startsWith(dir === "/" ? "/" : dir + "/");
 
 /** Nearest ancestor (inclusive) containing `.git`, walking up to — but never testing — `home`.
  * Null when none is found before hitting home or the filesystem root. */
@@ -112,7 +118,7 @@ export function sessionCwd(first: string, last: string): string {
   const f = strip(first);
   const l = strip(last);
   if (f === l || existsSync(l)) return last;
-  return l.startsWith(f === "/" ? "/" : f + "/") ? first : last;
+  return isWithin(l, f) ? first : last;
 }
 
 export interface CanonicalizeResult {
@@ -125,8 +131,10 @@ export interface CanonicalizeResult {
  * ingest — the whole table is a few dozen rows — so an already-ingested DB heals on its next run,
  * no --full needed.
  */
-export function canonicalizeProjects(db: DB, opts: { homeDir?: string } = {}): CanonicalizeResult {
+export function canonicalizeProjects(db: DB, opts: { homeDir?: string; folders?: ProjectFolder[] } = {}): CanonicalizeResult {
   const home = strip(opts.homeDir ?? homedir());
+  // Longest folder first, so a mapping inside another mapped folder wins.
+  const folders = [...(opts.folders ?? [])].sort((a, b) => b.folder.length - a.folder.length);
   const rows = db.prepare("SELECT id, agent_id, path FROM projects").all() as Array<{
     id: string;
     agent_id: string;
@@ -152,8 +160,11 @@ export function canonicalizeProjects(db: DB, opts: { homeDir?: string } = {}): C
     if (hit) return hit;
     memo.set(p, p); // provisional (self) — guards pathological cycles
     let out = p;
+    const mapped = folders.find((f) => isWithin(p, f.folder))?.project;
     const wt = p !== home ? worktreeOf(p, home) : null;
-    if (wt && strip(wt.repo) !== p) {
+    if (mapped && mapped !== p) {
+      out = canon(mapped); // ADR-044: the config says whose folder this is
+    } else if (wt && strip(wt.repo) !== p) {
       out = canon(wt.repo); // ADR-043: a worktree is its repository's
     } else if (p !== home) {
       const git = nearestGitRoot(p, home);
