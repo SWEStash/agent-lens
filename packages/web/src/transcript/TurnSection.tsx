@@ -1,6 +1,6 @@
 import { useId } from "react";
 import type { EventNode, TurnRow } from "../api";
-import { fmtDuration } from "../format";
+import { effortLabel, fmtDuration } from "../format";
 import { previewLabel } from "./parse";
 import { EventBlock } from "./EventBlock";
 
@@ -41,6 +41,7 @@ export function TurnSection({
         <span className="turn-stats muted">
           {total != null && total > events.length ? `${events.length} of ${total}` : events.length} msg
           {(total ?? events.length) === 1 ? "" : "s"}
+          {effortLabel([turn]) ? " · " + effortLabel([turn]) : ""}
           {turn.duration_ms ? " · " + fmtDuration(turn.duration_ms) : ""}
         </span>
       </button>

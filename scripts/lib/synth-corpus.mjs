@@ -28,6 +28,8 @@ function prng(seed) {
 }
 
 const MODELS = ["claude-opus-4-8", "claude-sonnet-4-6", "claude-haiku-4-5-20251001", "claude-fable-5"];
+// By session index, not the PRNG, so adding effort left every other value of the corpus unchanged.
+const EFFORTS = ["medium", "medium", "high", "xhigh", null];
 const TOOLS = ["Bash", "Read", "Edit", "Write", "Grep", "Glob", "Skill", "Agent", "ExitPlanMode", "AskUserQuestion", "TodoWrite"];
 const TOOL_WEIGHTS = [30, 25, 14, 4, 8, 5, 3, 3, 1, 1, 6];
 const ERROR_TYPES = ["user-rejected", "file-not-found", "command-failed", "other"];
@@ -74,15 +76,15 @@ export function buildSynthCorpus(opts = {}) {
                              duration_ms, event_count, turn_count)
        VALUES (?, 'claude-code', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
-    turn: db.prepare("INSERT INTO turns (id, session_id, seq, model, started_at, ended_at, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?)"),
+    turn: db.prepare("INSERT INTO turns (id, session_id, seq, model, effort, started_at, ended_at, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"),
     event: db.prepare(
-      `INSERT INTO events (uuid, session_id, turn_id, seq, type, role, timestamp, model, is_sidechain, text, raw_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO events (uuid, session_id, turn_id, seq, type, role, timestamp, model, effort, is_sidechain, text, raw_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     usage: db.prepare(
-      `INSERT INTO token_usage (event_uuid, session_id, turn_id, message_id, model, input_tokens, output_tokens,
+      `INSERT INTO token_usage (event_uuid, session_id, turn_id, message_id, model, effort, input_tokens, output_tokens,
                                 cache_creation_input_tokens, cache_read_input_tokens)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     tool: db.prepare(
       `INSERT INTO tool_calls (id, event_uuid, session_id, turn_id, tool_name, skill_name, skill_id, agent_type, status,
@@ -114,6 +116,7 @@ export function buildSynthCorpus(opts = {}) {
     const source = rnd() < 0.4 ? "personal" : "work";
     const start = EPOCH + Math.floor(rnd() * days * DAY);
     const model = pick(MODELS);
+    const effort = EFFORTS[i % EFFORTS.length];
     // ~1.3 turns per session on average, ~29 events per session: the real corpus's shape.
     const turnCount = sub ? 1 : 1 + Math.floor(rnd() * 3);
     let t = start;
@@ -128,10 +131,10 @@ export function buildSynthCorpus(opts = {}) {
         const assistant = e % 2 === 1;
         ins.event.run(
           uuid, sid, tid, ev, assistant ? "assistant" : "user", assistant ? "assistant" : "user",
-          new Date(t).toISOString(), assistant ? model : null, sub ? 1 : 0, "lorem ipsum dolor sit amet ".repeat(4), pad(rowBytes),
+          new Date(t).toISOString(), assistant ? model : null, assistant ? effort : null, sub ? 1 : 0, "lorem ipsum dolor sit amet ".repeat(4), pad(rowBytes),
         );
         if (assistant && rnd() < 0.42)
-          ins.usage.run(uuid, sid, tid, `msg_${uuid}`, model, 50 + Math.floor(rnd() * 5000), 20 + Math.floor(rnd() * 3000),
+          ins.usage.run(uuid, sid, tid, `msg_${uuid}`, model, effort, 50 + Math.floor(rnd() * 5000), 20 + Math.floor(rnd() * 3000),
             Math.floor(rnd() * 20_000), Math.floor(rnd() * 200_000));
         if (assistant && rnd() < 0.45) {
           const tool = weighted(TOOLS, TOOL_WEIGHTS);
@@ -150,7 +153,7 @@ export function buildSynthCorpus(opts = {}) {
         }
         ev++;
       }
-      ins.turn.run(tid, sid, k, model, new Date(turnStart).toISOString(), new Date(t).toISOString(), t - turnStart);
+      ins.turn.run(tid, sid, k, model, effort, new Date(turnStart).toISOString(), new Date(t).toISOString(), t - turnStart);
       t += 2_000 + Math.floor(rnd() * 600_000);
     }
     ins.session.run(sid, source, `p${i % 40}`, sub ? 1 : 0, sub ? lastMain : null, new Date(start).toISOString(),

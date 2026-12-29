@@ -32,7 +32,7 @@ rebuild. The collector still copies new sessions to the archive, so none are los
 in this error:
 
 ```text
-ingest: schema mismatch — DB is v20, this build expects v21. Run 'agent-lens ingest --full' to rebuild.
+ingest: schema mismatch — DB is v21, this build expects v22. Run 'agent-lens ingest --full' to rebuild.
 ```
 
 Run `agent-lens ingest --full` once. It rereads the whole archive (about 25 minutes for one of 14 GB)
@@ -307,6 +307,8 @@ data.
   Code appear ([ADR-041](decisions/ADR-041-session-pr-and-branch-links.md)).
 - **Tokens per message.** Each message shows the tokens of the response it belongs to, with the full
   split on hover ([ADR-032](decisions/ADR-032-per-event-token-attribution.md)).
+- **Effort.** Each turn and the header show the effort setting Claude Code recorded, or *unknown*
+  ([ADR-045](decisions/ADR-045-effort-per-reply.md)).
 - **Timeline.** A minimap of the session. Bar height is tokens, color is the message type, and a rail
   marks failed tool calls, findings, file changes, and subagent spawns. A line shows how full the
   context was.
@@ -339,7 +341,7 @@ tracked yet. Treat it as agent provenance, not a full file history.
 
 ### Dashboard
 
-Filter everything by source, date range, and model. Each card has an **ⓘ** that explains its
+Filter everything by source, date range, model, and effort. Each card has an **ⓘ** that explains its
 numbers and caveats, and a **⤢** that opens it full width.
 
 - **KPIs**: sessions, tokens (input, output, cache write, cache read), estimated cost, and
@@ -362,6 +364,9 @@ Notes:
 - The model filter narrows each chart at its own level: spend per usage row, latency per turn, and
   session counts per session. One click can move different charts by different amounts
   ([ADR-035](decisions/ADR-035-dashboard-model-filter.md)).
+- The effort filter works the same way. **unknown** covers replies with no recorded effort, which is
+  most history from Claude Code versions before August 2026
+  ([ADR-045](decisions/ADR-045-effort-per-reply.md)).
 - A dated model id and its alias, such as `claude-haiku-4-5-20251001` and `claude-haiku-4-5`, count
   as one model ([ADR-037](decisions/ADR-037-canonical-model-key.md)).
 - Hours and weekdays are shown in your browser's time zone.
@@ -544,6 +549,7 @@ The server is read-only and bound to `127.0.0.1`. Response types are defined in
 | `GET /api/sources` | Sources with session counts |
 | `GET /api/projects` | Projects with session counts |
 | `GET /api/models` | Model ids, grouped by minor version ([ADR-037](decisions/ADR-037-canonical-model-key.md)), including Claude Code's `<synthetic>` marker |
+| `GET /api/efforts` | Effort settings in the store, lowest first, with `unknown` for replies that recorded none |
 | `GET /api/sessions` | Filtered, paginated sessions |
 | `GET /api/sessions/:id` | A session's metadata, turns, events, classification, and the PRs and branches it touched |
 | `GET /api/sessions/:id/export.md` | Markdown export |
@@ -570,7 +576,8 @@ Query parameters:
   `from`, `to` (inclusive dates), `severity` and `error_type` (comma-separated), `pr` (a PR number in
   any repository, `owner/repo#n`, or the PR's URL), `sort`, `dir`, `limit` (up to 200), `offset`.
 - `/api/dashboard/*`: `source`, `from`, `to`, `models` (comma-separated; leaving it out means every
-  model, [ADR-035](decisions/ADR-035-dashboard-model-filter.md)). `timeseries`, `time`, and `audit`
+  model, [ADR-035](decisions/ADR-035-dashboard-model-filter.md)), `efforts` (the same, with `unknown`
+  for replies that recorded none). `timeseries`, `time`, and `audit`
   also take `bucket` (`day`, `week`, or `month`; chosen from the date range otherwise).
 - `/api/security/findings`: `severity`, `category`, `rule`, `session`, `source`, `project`, `from`,
   `to`, `status` (`open` by default, `dismissed`, `muted`, or `all`), `approval` (`user`, `rule`,

@@ -3,7 +3,7 @@
 import { Link } from "react-router";
 import type { SessionDetail } from "../api";
 import { WorktreeChip } from "../WorktreeChip";
-import { costTitle, fmtCost, fmtDate, fmtDuration, fmtTokens, sessionLabel, tokenSplitTitle, DERIVED_TITLE_TIP } from "../format";
+import { costTitle, effortLabel, fmtCost, fmtDate, fmtDuration, fmtTokens, sessionLabel, tokenSplitTitle, DERIVED_TITLE_TIP } from "../format";
 import { SessionLink } from "../SessionLink";
 import { ArchivePathButton } from "./ArchivePathButton";
 import { ExportMenu } from "./ExportMenu";
@@ -54,6 +54,7 @@ export function SessionHeader({ d }: { d: SessionDetail }) {
         {/* Optional: an older server sends neither field (ADR-041). */}
         <GitLinks prs={d.prs} branches={d.branches} />
         <span>{d.turns.length} turns</span>
+        {effortLabel(d.turns) && <span data-tip="The effort setting its turns ran at.">{effortLabel(d.turns)}</span>}
         <span>{s.event_count} events</span>
         <span data-tip={tokenSplitTitle(s.token_split)}>{fmtTokens(s.tokens)} tok</span>
         {/* Optional-chained: a newer SPA can be served by an older server that predates this field

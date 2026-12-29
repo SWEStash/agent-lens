@@ -84,13 +84,13 @@ export function addTurn(
   db: DatabaseSync,
   session: string,
   seq: number,
-  o: { userEvent?: string; preview?: string | null; model?: string | null; startedAt?: string | null; endedAt?: string | null; durationMs?: number | null } = {},
+  o: { userEvent?: string; preview?: string | null; model?: string | null; effort?: string | null; startedAt?: string | null; endedAt?: string | null; durationMs?: number | null } = {},
 ): string {
   const id = `${session}:${seq}`;
   db.prepare(
-    `INSERT INTO turns (id, session_id, seq, user_event_uuid, prompt_preview, model, started_at, ended_at, duration_ms)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, session, seq, o.userEvent ?? `${id}:u`, o.preview ?? null, o.model ?? null, o.startedAt ?? null, o.endedAt ?? null, o.durationMs ?? null);
+    `INSERT INTO turns (id, session_id, seq, user_event_uuid, prompt_preview, model, effort, started_at, ended_at, duration_ms)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, session, seq, o.userEvent ?? `${id}:u`, o.preview ?? null, o.model ?? null, o.effort ?? null, o.startedAt ?? null, o.endedAt ?? null, o.durationMs ?? null);
   return id;
 }
 
@@ -101,6 +101,7 @@ export interface EventOpts {
   role?: string;
   timestamp?: string;
   model?: string | null;
+  effort?: string | null;
   text?: string | null;
   /** Reasoning, stored apart from `text` (schema v15) — the transcript read path selects it directly. */
   thinking?: string | null;
@@ -118,8 +119,8 @@ export function addEvent(db: DatabaseSync, session: string, uuid: string, o: Eve
     o.raw ??
     JSON.stringify(role === "user" ? { message: { content: o.text ?? "" } } : { message: { content: o.text ? [{ type: "text", text: o.text }] : [] } });
   db.prepare(
-    `INSERT INTO events (uuid, session_id, turn_id, seq, type, role, timestamp, model, is_sidechain, is_meta, text, thinking, raw_json, source_file)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO events (uuid, session_id, turn_id, seq, type, role, timestamp, model, effort, is_sidechain, is_meta, text, thinking, raw_json, source_file)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     uuid,
     session,
@@ -129,6 +130,7 @@ export function addEvent(db: DatabaseSync, session: string, uuid: string, o: Eve
     role,
     o.timestamp ?? "2026-01-01T00:00:00Z",
     o.model ?? null,
+    o.effort ?? null,
     o.sidechain ? 1 : 0,
     o.meta ? 1 : 0,
     o.text ?? null,
@@ -179,13 +181,13 @@ export function addTokens(
   event: string,
   session: string,
   model: string,
-  t: { input?: number; output?: number; cacheCreate?: number; cacheRead?: number; turn?: string | null } = {},
+  t: { input?: number; output?: number; cacheCreate?: number; cacheRead?: number; turn?: string | null; effort?: string | null } = {},
 ) {
   db.prepare(
-    `INSERT INTO token_usage (event_uuid, session_id, turn_id, model, input_tokens, output_tokens,
+    `INSERT INTO token_usage (event_uuid, session_id, turn_id, model, effort, input_tokens, output_tokens,
                               cache_creation_input_tokens, cache_read_input_tokens)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(event, session, t.turn ?? null, model, t.input ?? 0, t.output ?? 0, t.cacheCreate ?? 0, t.cacheRead ?? 0);
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(event, session, t.turn ?? null, model, t.effort ?? null, t.input ?? 0, t.output ?? 0, t.cacheCreate ?? 0, t.cacheRead ?? 0);
 }
 
 /** Build + start the Fastify app over `db`. Callers close it; `app.inject()` binds no socket. */

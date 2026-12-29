@@ -340,6 +340,9 @@ export class ClaudeCodeAdapter implements SourceAdapter {
     const parts = extractParts(message.content);
     const text = parts.text ?? queued;
 
+    // What the reply ran at (ADR-045). Some lines carry only `perTurnEffort`; where both exist they agree.
+    const effort = r.type === "assistant" ? asString(r.effort) ?? asString(r.perTurnEffort) : null;
+
     const result: ParsedLine = {
       meta,
       ...(gitRefs ? { gitRefs } : {}),
@@ -356,6 +359,7 @@ export class ClaudeCodeAdapter implements SourceAdapter {
         role: asString(message.role) ?? (queued && !queuedFromAgent(r.attachment, queued) ? "user" : null),
         timestamp: asString(r.timestamp),
         model: asString(message.model),
+        effort,
         is_sidechain: r.isSidechain ? 1 : 0,
         is_meta: r.isMeta ? 1 : 0,
         text,
@@ -374,6 +378,7 @@ export class ClaudeCodeAdapter implements SourceAdapter {
         turn_id: null,
         message_id: asString(message.id),
         model: asString(message.model),
+        effort,
         input_tokens: asInt(usage.input_tokens),
         output_tokens: asInt(usage.output_tokens),
         cache_creation_input_tokens: asInt(usage.cache_creation_input_tokens),

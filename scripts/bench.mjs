@@ -87,7 +87,7 @@ const span = db.prepare("SELECT MIN(started_at) mn, MAX(started_at) mx FROM sess
 const lastMonth = span.mx ? new Date(Date.parse(span.mx) - 30 * 86_400_000).toISOString().slice(0, 10) : undefined;
 const biggest = db.prepare("SELECT id FROM sessions ORDER BY event_count DESC LIMIT 1").get()?.id;
 
-const FILTERS = { all: {}, model: { models }, "last-30d": { from: lastMonth } };
+const FILTERS = { all: {}, model: { models }, effort: { efforts: ["high"] }, "last-30d": { from: lastMonth } };
 const DASH = {
   overview: (f) => dashboardOverview(db, f),
   timeseries: (f) => dashboardTimeseries(db, f),

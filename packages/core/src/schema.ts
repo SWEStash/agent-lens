@@ -19,7 +19,7 @@
  * Bump SCHEMA_VERSION on any DDL change.
  */
 
-export const SCHEMA_VERSION = 21;
+export const SCHEMA_VERSION = 22;
 
 /**
  * Refresh the query planner's statistics. Run by ingest after every write pass. Without
@@ -38,7 +38,7 @@ export const ANALYZE_SQL = "PRAGMA analysis_limit = 1000; ANALYZE;";
  * load looks rows up through both.
  */
 export const BULK_DEFERRED = {
-  indexes: ["idx_events_type", "idx_events_ts", "idx_events_turn_reply", "idx_events_uuid_cover"],
+  indexes: ["idx_events_type", "idx_events_ts", "idx_events_turn_reply", "idx_events_uuid_attrs"],
   triggers: ["events_ai", "events_ad", "events_au"],
 } as const;
 
@@ -156,6 +156,7 @@ CREATE TABLE IF NOT EXISTS turns (
   user_event_uuid TEXT,                  -- the originating user event
   prompt_preview  TEXT,                  -- short, for lists (full text in events)
   model           TEXT,                  -- model that answered this turn
+  effort          TEXT,                  -- last effort recorded in this turn (ADR-045); NULL = not recorded
   started_at      TEXT,
   ended_at        TEXT,
   duration_ms     INTEGER,
@@ -174,6 +175,7 @@ CREATE TABLE IF NOT EXISTS events (
   role         TEXT,                     -- user | assistant (message.role)
   timestamp    TEXT,                     -- ISO8601
   model        TEXT,
+  effort       TEXT,                     -- effort setting of an assistant reply, verbatim (ADR-045); NULL = not recorded
   is_sidechain INTEGER NOT NULL DEFAULT 0,
   is_meta      INTEGER NOT NULL DEFAULT 0,
   text         TEXT,                     -- visible message text, for search + preview
@@ -188,16 +190,18 @@ CREATE INDEX IF NOT EXISTS idx_events_ts ON events(timestamp);
 -- about one row fits per page, and a join that reads the row instead of an index pays one random
 -- page read per event: on the real corpus /dashboard/time took 31s from a cold cache. These hold
 -- exactly the columns those joins read. The PK lookups (token_usage, tool_calls, findings,
--- file_changes → events by uuid) want timestamp and model, and model latency wants the first
+-- file_changes → events by uuid) want timestamp, model and effort, and model latency wants the first
 -- assistant timestamp per turn. Both are index-only scans now, and the guard in
 -- packages/server/test/query-plans.test.ts keeps them that way.
 -- No SCHEMA_VERSION bump: indexes need no rebuild, and CREATE IF NOT EXISTS adds them on the next
 -- incremental ingest. A bump would make that ingest refuse and demand --full.
--- An index's columns cannot be widened in place, so idx_events_turn is replaced under a new name.
+-- An index's columns cannot be widened in place, so idx_events_turn and
+-- idx_events_uuid_cover (which had no effort) are replaced under new names.
 -- idx_events_turn_reply serves every lookup the old one did, because turn_id is still its prefix.
 DROP INDEX IF EXISTS idx_events_turn;
+DROP INDEX IF EXISTS idx_events_uuid_cover;
 CREATE INDEX IF NOT EXISTS idx_events_turn_reply ON events(turn_id, role, timestamp);
-CREATE INDEX IF NOT EXISTS idx_events_uuid_cover ON events(uuid, timestamp, model);
+CREATE INDEX IF NOT EXISTS idx_events_uuid_attrs ON events(uuid, timestamp, model, effort);
 
 -- Tool invocations (incl. subagents / Task calls). -------------------------
 CREATE TABLE IF NOT EXISTS tool_calls (
@@ -286,6 +290,7 @@ CREATE TABLE IF NOT EXISTS token_usage (
   turn_id                     TEXT REFERENCES turns(id),
   message_id                  TEXT,              -- Anthropic response id (msg_…); dedup key
   model                       TEXT,
+  effort                      TEXT,              -- same value as its event's (ADR-045)
   input_tokens                INTEGER NOT NULL DEFAULT 0,
   output_tokens               INTEGER NOT NULL DEFAULT 0,
   cache_creation_input_tokens INTEGER NOT NULL DEFAULT 0,

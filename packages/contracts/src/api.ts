@@ -772,8 +772,9 @@ export interface WorkflowDetail {
 export interface DashOverview {
   /** The filters this payload was computed under. `models` is null when no model filter was
    *  applied — which is not the same as every model being listed (see ADR-035). Values are echoed
-   *  CANONICAL (ADR-037): a raw dated id is accepted on input and comes back as its family key. */
-  range: { from: string | null; to: string | null; source: string | null; models: string[] | null };
+   *  CANONICAL (ADR-037): a raw dated id is accepted on input and comes back as its family key.
+   *  `efforts` follows the same null rule (ADR-045). */
+  range: { from: string | null; to: string | null; source: string | null; models: string[] | null; efforts: string[] | null };
   sessions: number;
   sessions_main: number;
   sessions_subagent: number;
