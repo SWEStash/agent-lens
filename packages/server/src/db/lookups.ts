@@ -1,6 +1,6 @@
-/** The filter dropdowns' option lists: sources, projects, models. */
+/** The filter dropdowns' option lists: sources, projects, models, efforts. */
 import type { Project, Source } from "@agent-lens/contracts";
-import { canonModelSql, queryAll } from "../sql-util.js";
+import { UNKNOWN_EFFORT, canonModelSql, hasEffort, queryAll } from "../sql-util.js";
 import type { ModelRow } from "../rows.js";
 import type { DB } from "./common.js";
 
@@ -43,4 +43,21 @@ export function listModels(db: DB): string[] {
     `SELECT DISTINCT ${canonModelSql("m")} AS model
      FROM (SELECT DISTINCT model m FROM token_usage WHERE model IS NOT NULL) ORDER BY 1`,
   ).map((r) => r.model);
+}
+
+/** Lowest to highest. Any other value sorts after these, and `unknown` last. */
+const EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max"];
+
+/** Every effort that spent tokens (ADR-045), plus `unknown` when some rows recorded none. Empty on a
+ *  store that predates the column, where the filter would have nothing to offer. */
+export function listEfforts(db: DB): string[] {
+  if (!hasEffort(db)) return [];
+  const rank = (e: string) => {
+    if (e === UNKNOWN_EFFORT) return EFFORT_ORDER.length + 1;
+    const i = EFFORT_ORDER.indexOf(e);
+    return i < 0 ? EFFORT_ORDER.length : i;
+  };
+  return queryAll<{ effort: string | null }>(db, "SELECT DISTINCT effort FROM token_usage")
+    .map((r) => r.effort ?? UNKNOWN_EFFORT)
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }

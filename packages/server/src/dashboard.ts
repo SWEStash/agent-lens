@@ -8,7 +8,7 @@
 import { canonicalModel, rateForModel, SYNTHETIC_MODEL, errorKind, type ToolErrorType } from "@agent-lens/core";
 import type { DashAudit, DashBreakdowns, DashOverview, DashTime, DashTimeseries, ReviewLatency, TimeseriesPoint } from "@agent-lens/contracts";
 import type { DB } from "./db.js";
-import { tableExists, canonModelSql, pushDateRange, queryAll, queryGet, placeholders, whereClause } from "./sql-util.js";
+import { UNKNOWN_EFFORT, tableExists, canonModelSql, hasEffort, pushDateRange, queryAll, queryGet, placeholders, whereClause } from "./sql-util.js";
 import { addUsage, costOf, hasTokens, rowCost, splitOf, tokensOf, unpricedOf, usageSums, zeroSplit, type UsageRow } from "./usage.js";
 import type {
   BucketCountRow,
@@ -32,13 +32,36 @@ export interface DashFilters {
   /** Included models. Absent or empty means NO model predicate at all (see sessionWhere) — not
    *  "IN (every model)", which would drop null-model rows and any model ingested later. */
   models?: string[];
+  /** Included efforts (ADR-045), `unknown` for rows that recorded none. Same empty rule as `models`. */
+  efforts?: string[];
 }
 
 /** A WHERE-clause fragment and its bound parameters, threaded through every aggregate below. */
-type Where = { sql: string; params: unknown[]; models?: string[] };
+type Where = { sql: string; params: unknown[]; pick: RowPick };
+
+/** The per-row selections. Unlike source and date, these vary within a session, so each aggregate
+ *  applies them to its own rows through {@link narrow}. */
+type RowPick = { models?: string[]; efforts?: string[]; effortStored?: boolean };
+
+/** The predicates `pick` puts on table `alias` (token_usage, turns or events), or null when nothing is
+ *  selected. A store that predates the effort column answers `unknown` for every row. */
+function rowPredicate(pick: RowPick, alias: string): { sql: string; params: unknown[] } | null {
+  const parts: string[] = [];
+  const params: unknown[] = [];
+  if (pick.models) {
+    parts.push(`${canonModelSql(`${alias}.model`)} IN (${placeholders(pick.models)})`);
+    params.push(...pick.models);
+  }
+  if (pick.efforts) {
+    const effort = pick.effortStored ? `COALESCE(${alias}.effort, '${UNKNOWN_EFFORT}')` : `'${UNKNOWN_EFFORT}'`;
+    parts.push(`${effort} IN (${placeholders(pick.efforts)})`);
+    params.push(...pick.efforts);
+  }
+  return parts.length ? { sql: parts.join(" AND "), params } : null;
+}
 
 /** WHERE clause + params over the `sessions` alias `s` (started_at / source_id). */
-function sessionWhere(f: DashFilters): Where {
+function sessionWhere(db: DB, f: DashFilters): Where {
   const where: string[] = [];
   const params: unknown[] = [];
   if (f.source) (where.push("s.source_id = ?"), params.push(f.source));
@@ -53,42 +76,50 @@ function sessionWhere(f: DashFilters): Where {
   // incoming value, so one tick admits the whole family — and a shared link that still carries a raw
   // dated id keeps resolving instead of silently matching nothing.
   const models = f.models?.length ? [...new Set(f.models.map((m) => canonicalModel(m)))] : undefined;
-  if (models) {
-    where.push(
-      `EXISTS (SELECT 1 FROM token_usage t WHERE t.session_id = s.id AND ${canonModelSql("t.model")} IN (${placeholders(models)}))`,
-    );
-    params.push(...models);
+  const efforts = f.efforts?.length ? [...new Set(f.efforts)] : undefined;
+  const pick: RowPick = { models, efforts, effortStored: efforts && hasEffort(db) };
+  // One EXISTS for both selections, so a session qualifies only when a single request matched the two.
+  const row = rowPredicate(pick, "t");
+  if (row) {
+    where.push(`EXISTS (SELECT 1 FROM token_usage t WHERE t.session_id = s.id AND ${row.sql})`);
+    params.push(...row.params);
   }
-  return { sql: whereClause(where), params, models };
+  return { sql: whereClause(where), params, pick };
 }
 
 /** Append one more predicate to a session WHERE, keeping bound params in positional order. */
 const and = (w: Where, sql: string, params: unknown[] = []): Where => ({
   sql: `${andWhere(w)} ${sql}`,
   params: [...w.params, ...params],
-  models: w.models,
+  pick: w.pick,
 });
 
 /**
- * Narrow an aggregate to the selected models at ITS OWN grain — token_usage.model, turns.model or
- * events.model — because a session routinely uses several and the session-level restriction above
+ * Narrow an aggregate to the selected models and efforts at ITS OWN grain — `alias` is its
+ * token_usage, turns or events table — because a session routinely uses several and the
+ * session-level restriction above
  * only says the session touched one of them. The comparison is canonical on both sides, as in
  * {@link sessionWhere}.
  *
  * Rows whose model is NULL are dropped, deliberately: an unattributable row cannot answer "was this
  * opus-5". Note that this is an `IN` list, so the drop is silent — unlike the `IS NOT '<synthetic>'`
  * comparison in modelLatency, where the silent drop WOULD have been the bug. With no selection the
- * predicate is absent entirely, so the default keeps every null-model row.
+ * predicate is absent entirely, so the default keeps every null-model row. A NULL effort is not
+ * dropped but matched as `unknown`, because most older rows have none (ADR-045).
  */
-const withModel = (w: Where, col: string): Where =>
-  w.models ? and(w, `${canonModelSql(col)} IN (${placeholders(w.models)})`, w.models) : w;
+const narrow = (w: Where, alias: string): Where => {
+  const row = rowPredicate(w.pick, alias);
+  return row ? and(w, row.sql, row.params) : w;
+};
 
-/** A tool call carries no model of its own; its event does, on every row of the real corpus. Joined
- *  only when a model is actually selected, so the unfiltered query plan is untouched. */
-const toolModelJoin = (w: Where) => (w.models ? "JOIN events e ON e.uuid = tc.event_uuid" : "");
+const isNarrowed = (w: Where): boolean => !!(w.pick.models || w.pick.efforts);
+
+/** A tool call carries no model or effort of its own; its event does. Joined only when one is
+ *  actually selected, so the unfiltered query plan is untouched. */
+const toolEventJoin = (w: Where) => (isNarrowed(w) ? "JOIN events e ON e.uuid = tc.event_uuid" : "");
 
 /** The same join, emitted unconditionally. The audit aggregates read `e.model` / `e.timestamp` as
- *  OUTPUT, not just as a predicate, so they always need the row — `toolModelJoin` would leave them
+ *  OUTPUT, not just as a predicate, so they always need the row — `toolEventJoin` would leave them
  *  selecting from a table that isn't in the query when no model is selected. */
 const eventJoin = "JOIN events e ON e.uuid = tc.event_uuid";
 
@@ -101,7 +132,7 @@ const andWhere = (w: Where) => (w.sql ? w.sql + " AND" : "WHERE");
  * sequence — so anything measuring human behaviour or session shape counts main sessions only.
  * Spend metrics deliberately do NOT use this: a subagent's tokens are real tokens.
  */
-const mainOnly = (w: Where): Where => ({ sql: `${andWhere(w)} s.is_sidechain = 0`, params: w.params, models: w.models });
+const mainOnly = (w: Where): Where => ({ sql: `${andWhere(w)} s.is_sidechain = 0`, params: w.params, pick: w.pick });
 
 /**
  * p50/p95 (nearest-rank) plus the sample size, computed **in SQL**.
@@ -135,7 +166,7 @@ function workflowWhere(f: DashFilters): Where {
   const params: unknown[] = [];
   if (f.source) (where.push("source_id = ?"), params.push(f.source));
   pushDateRange(where, params, "started_at", f.from, f.to);
-  return { sql: whereClause(where), params };
+  return { sql: whereClause(where), params, pick: {} };
 }
 
 /** Aggregate the async-workflow runs (schema v9+): counts by status, success rate over decided runs
@@ -181,7 +212,7 @@ function workflowAgg(db: DB, f: DashFilters): DashOverview["workflows"] {
 }
 
 export function dashboardOverview(db: DB, f: DashFilters): DashOverview {
-  const w = sessionWhere(f);
+  const w = sessionWhere(db, f);
 
   const counts = queryGet<OverviewCountsRow>(
     db,
@@ -195,15 +226,15 @@ export function dashboardOverview(db: DB, f: DashFilters): DashOverview {
     ...w.params,
   )!;
 
-  const tw = withModel(w, "e.model");
+  const tw = narrow(w, "e");
   const toolCount = queryGet<CountRow>(
     db,
-    `SELECT COUNT(*) n FROM tool_calls tc ${toolModelJoin(w)} JOIN sessions s ON s.id = tc.session_id ${tw.sql}`,
+    `SELECT COUNT(*) n FROM tool_calls tc ${toolEventJoin(w)} JOIN sessions s ON s.id = tc.session_id ${tw.sql}`,
     ...tw.params,
   )!.n;
 
   // Per-model usage → token split + cache-aware cost; track unpriced models honestly.
-  const uw = withModel(w, "t.model");
+  const uw = narrow(w, "t");
   const usage = queryAll<UsageRow>(
     db,
     `SELECT t.model model, ${usageSums("t.")}
@@ -215,12 +246,12 @@ export function dashboardOverview(db: DB, f: DashFilters): DashOverview {
   const totalTokens = tokensOf(tokens);
 
   // Turn-duration percentiles (work cadence), excluding null durations.
-  const tnw = withModel(w, "tn.model");
+  const tnw = narrow(w, "tn");
   // `sessions.turn_count` is denormalized and session-grain: under a model filter it would report
   // every turn of an admitted session, including the ones other models answered — so the KPI would
   // disagree with "Activity over time", which counts turn rows. They are identical with no filter
   // (validate.mjs asserts turn_count == COUNT(turns)), so the cheap column stays the default.
-  const turns = tnw.models
+  const turns = isNarrowed(w)
     ? queryGet<CountRow>(db, `SELECT COUNT(*) n FROM turns tn JOIN sessions s ON s.id = tn.session_id ${tnw.sql}`, ...tnw.params)!.n
     : (counts.turns ?? 0);
   const turnDur = percentiles(
@@ -236,9 +267,9 @@ export function dashboardOverview(db: DB, f: DashFilters): DashOverview {
   const sessDur = percentiles(db, `SELECT s.duration_ms v FROM sessions s ${mw.sql} AND s.duration_ms IS NOT NULL`, mw.params);
 
   return {
-    // `w.models`, not `f.models`: the echo names the models actually queried, so a link that arrived
+    // `w.pick`, not `f`: the echo names the models actually queried, so a link that arrived
     // with a raw dated id reports the family key it resolved to rather than the string it was sent.
-    range: { from: f.from ?? null, to: f.to ?? null, source: f.source ?? null, models: w.models ?? null },
+    range: { from: f.from ?? null, to: f.to ?? null, source: f.source ?? null, models: w.pick.models ?? null, efforts: w.pick.efforts ?? null },
     sessions: counts.sessions ?? 0,
     sessions_main: counts.main ?? 0,
     sessions_subagent: counts.subagent ?? 0,
@@ -260,7 +291,7 @@ type Bucket = "day" | "week" | "month";
 
 /** Pick a bucket so the series stays small regardless of how wide the range is. */
 function chooseBucket(db: DB, f: DashFilters): Bucket {
-  const w = sessionWhere(f);
+  const w = sessionWhere(db, f);
   const r = queryGet<SpanRow>(db, `SELECT MIN(started_at) mn, MAX(started_at) mx FROM sessions s ${w.sql}`, ...w.params);
   if (!r?.mn || !r?.mx) return "day";
   const spanDays = (Date.parse(r.mx) - Date.parse(r.mn)) / 86_400_000;
@@ -283,7 +314,7 @@ const bucketExpr = (b: Bucket, col: string): string =>
 
 export function dashboardTimeseries(db: DB, f: DashFilters, bucketParam?: string): DashTimeseries {
   const bucket = bucketOf(db, f, bucketParam);
-  const w = sessionWhere(f);
+  const w = sessionWhere(db, f);
   const expr = bucketExpr(bucket, "s.started_at");
 
   const byBucket = new Map<string, TimeseriesPoint>();
@@ -296,9 +327,9 @@ export function dashboardTimeseries(db: DB, f: DashFilters, bucketParam?: string
     return r;
   };
 
-  const uw = withModel(w, "t.model");
-  const tnw = withModel(w, "tn.model");
-  const ew = withModel(w, "e.model");
+  const uw = narrow(w, "t");
+  const tnw = narrow(w, "tn");
+  const ew = narrow(w, "e");
   for (const u of queryAll<BucketUsageAggRow>(
     db,
     `SELECT ${expr} b, t.model model, ${usageSums("t.")}
@@ -325,7 +356,7 @@ export function dashboardTimeseries(db: DB, f: DashFilters, bucketParam?: string
   // derived from the stored error_type). Bucketed by the session's date, same as every other series.
   for (const e of queryAll<BucketErrorRow>(
     db,
-    `SELECT ${expr} b, tc.error_type et, COUNT(*) n FROM tool_calls tc ${toolModelJoin(w)} JOIN sessions s ON s.id = tc.session_id
+    `SELECT ${expr} b, tc.error_type et, COUNT(*) n FROM tool_calls tc ${toolEventJoin(w)} JOIN sessions s ON s.id = tc.session_id
      ${andWhere(ew)} tc.status = 'error' GROUP BY b, tc.error_type`,
     ...ew.params,
   )) {
@@ -355,7 +386,7 @@ export function dashboardTimeseries(db: DB, f: DashFilters, bucketParam?: string
  *   is an AND over the family's raw ids — one unpriced member makes the bucket's cost understated.
  */
 function modelBreakdown(db: DB, w: Where): DashBreakdowns["by_model"] {
-  const uw = withModel(w, "t.model");
+  const uw = narrow(w, "t");
   // COALESCE the bucket label, exactly as by_source does for a null source_id: token_usage.model is
   // nullable and this GROUP BY — unlike the model FILTER list — does not exclude nulls, so a
   // null-model bucket reaches the chart. It used to render as a nameless bar.
@@ -399,14 +430,15 @@ function sourceBreakdown(db: DB, w: Where): DashBreakdowns["by_source"] {
   // denormalized `turn_count` would over-report exactly as it did for the Turns KPI. The correlated
   // count rides `idx_turns_session`. Placeholders here precede the WHERE clause, so its params bind
   // first.
-  const perSourceTurns = w.models
-    ? `SUM((SELECT COUNT(*) FROM turns tn WHERE tn.session_id = s.id AND ${canonModelSql("tn.model")} IN (${placeholders(w.models)})))`
+  const row = rowPredicate(w.pick, "tn");
+  const perSourceTurns = row
+    ? `SUM((SELECT COUNT(*) FROM turns tn WHERE tn.session_id = s.id AND ${row.sql}))`
     : "SUM(s.turn_count)";
   return queryAll<DashBreakdowns["by_source"][number]>(
     db,
     `SELECT COALESCE(s.source_id, '(none)') source, COUNT(*) sessions, ${perSourceTurns} turns
      FROM sessions s ${w.sql} GROUP BY s.source_id ORDER BY sessions DESC`,
-    ...(w.models ?? []),
+    ...(row?.params ?? []),
     ...w.params,
   );
 }
@@ -433,10 +465,10 @@ function classificationBreakdowns(db: DB, w: Where): {
 }
 
 function toolBreakdown(db: DB, w: Where): DashBreakdowns["tools"] {
-  const ew = withModel(w, "e.model");
+  const ew = narrow(w, "e");
   return queryAll<DashBreakdowns["tools"][number]>(
     db,
-    `SELECT tc.tool_name name, COUNT(*) n FROM tool_calls tc ${toolModelJoin(w)} JOIN sessions s ON s.id = tc.session_id
+    `SELECT tc.tool_name name, COUNT(*) n FROM tool_calls tc ${toolEventJoin(w)} JOIN sessions s ON s.id = tc.session_id
      ${ew.sql} GROUP BY tc.tool_name ORDER BY n DESC LIMIT 20`,
     ...ew.params,
   );
@@ -449,10 +481,10 @@ function skillBreakdowns(db: DB, w: Where): {
   skills: DashBreakdowns["skills"];
   skillVersions: DashBreakdowns["skill_versions"];
 } {
-  const ew = withModel(w, "e.model");
+  const ew = narrow(w, "e");
   const skills = queryAll<DashBreakdowns["skills"][number]>(
     db,
-    `SELECT tc.skill_name name, COUNT(*) n FROM tool_calls tc ${toolModelJoin(w)} JOIN sessions s ON s.id = tc.session_id
+    `SELECT tc.skill_name name, COUNT(*) n FROM tool_calls tc ${toolEventJoin(w)} JOIN sessions s ON s.id = tc.session_id
      ${andWhere(ew)} tc.skill_name IS NOT NULL GROUP BY tc.skill_name ORDER BY n DESC LIMIT 20`,
     ...ew.params,
   );
@@ -461,7 +493,7 @@ function skillBreakdowns(db: DB, w: Where): {
     db,
     `SELECT tc.skill_name name, sk.id version_id, sk.summary, sk.last_seen, COUNT(*) n
      FROM tool_calls tc
-     ${toolModelJoin(w)}
+     ${toolEventJoin(w)}
      JOIN skills sk ON sk.id = tc.skill_id
      JOIN sessions s ON s.id = tc.session_id
      ${andWhere(ew)} tc.skill_id IS NOT NULL
@@ -476,16 +508,16 @@ function skillBreakdowns(db: DB, w: Where): {
 function subagentFanoutBreakdown(db: DB, w: Where): DashBreakdowns["subagent_fanout"] {
   // The spawning call's own model decides whether a spawn counts, so under a model filter the
   // per-session totals shrink too — not just the set of sessions that appear.
-  const ew = withModel(w, "e.model");
+  const ew = narrow(w, "e");
   const subagentByType = queryAll<DashBreakdowns["subagent_fanout"]["by_type"][number]>(
     db,
-    `SELECT tc.agent_type type, COUNT(*) n FROM tool_calls tc ${toolModelJoin(w)} JOIN sessions s ON s.id = tc.session_id
+    `SELECT tc.agent_type type, COUNT(*) n FROM tool_calls tc ${toolEventJoin(w)} JOIN sessions s ON s.id = tc.session_id
      ${andWhere(ew)} tc.agent_type IS NOT NULL GROUP BY tc.agent_type ORDER BY n DESC`,
     ...ew.params,
   );
   const perSession = queryAll<CountRow>(
     db,
-    `SELECT COUNT(*) n FROM tool_calls tc ${toolModelJoin(w)} JOIN sessions s ON s.id = tc.session_id
+    `SELECT COUNT(*) n FROM tool_calls tc ${toolEventJoin(w)} JOIN sessions s ON s.id = tc.session_id
      ${mainOnly(ew).sql} AND tc.tool_name IN ('Agent','Task')
      GROUP BY tc.session_id`,
     ...ew.params,
@@ -504,10 +536,10 @@ function subagentFanoutBreakdown(db: DB, w: Where): DashBreakdowns["subagent_fan
  * populated only for status='error' rows (see errors.ts); the raw count is authoritative, the bucket
  * is the heuristic. Ordered most-frequent first. */
 function errorTypeBreakdown(db: DB, w: Where): DashBreakdowns["error_types"] {
-  const ew = withModel(w, "e.model");
+  const ew = narrow(w, "e");
   const errorRows = queryAll<{ type: string; n: number }>(
     db,
-    `SELECT COALESCE(tc.error_type, 'other') type, COUNT(*) n FROM tool_calls tc ${toolModelJoin(w)} JOIN sessions s ON s.id = tc.session_id
+    `SELECT COALESCE(tc.error_type, 'other') type, COUNT(*) n FROM tool_calls tc ${toolEventJoin(w)} JOIN sessions s ON s.id = tc.session_id
      ${andWhere(ew)} tc.status = 'error' GROUP BY tc.error_type ORDER BY n DESC`,
     ...ew.params,
   );
@@ -525,7 +557,7 @@ function errorTypeBreakdown(db: DB, w: Where): DashBreakdowns["error_types"] {
 }
 
 export function dashboardBreakdowns(db: DB, f: DashFilters): DashBreakdowns {
-  const w = sessionWhere(f);
+  const w = sessionWhere(db, f);
   const { byCategory, byComplexity } = classificationBreakdowns(db, w);
   const { skills, skillVersions } = skillBreakdowns(db, w);
 
@@ -550,13 +582,13 @@ export function dashboardBreakdowns(db: DB, f: DashFilters): DashBreakdowns {
  * six-hour session's entire spend into the hour it began.
  */
 export function dashboardTime(db: DB, f: DashFilters, bucketParam?: string): DashTime {
-  const w = sessionWhere(f);
+  const w = sessionWhere(db, f);
   const mw = mainOnly(w);
 
   // Work tokens per UTC hour per source, bucketed by the usage event's OWN timestamp. token_usage
   // carries no time of its own, so this joins events on the usage PK. Both populations: a subagent's
   // tokens come off the same quota. Cache-read is excluded, matching the band's default metric.
-  const uw = withModel(w, "t.model");
+  const uw = narrow(w, "t");
   const burn_hours = queryAll<BurnHourRow>(
     db,
     `SELECT strftime('%Y-%m-%dT%H', e.timestamp) h, s.source_id src,
@@ -578,7 +610,7 @@ export function dashboardTime(db: DB, f: DashFilters, bucketParam?: string): Das
   // work tokens, which rendered the same as a Sunday evening worked five weeks running. A turn count
   // is bounded per hour, so the cell scales with how often that hour is worked, which is what a
   // heatmap reader takes a cell to mean.
-  const tw = withModel(mw, "t.model");
+  const tw = narrow(mw, "t");
   const turn_hours = queryAll<TurnHourRow>(
     db,
     `SELECT strftime('%Y-%m-%dT%H', t.started_at) h, s.source_id src, COUNT(*) turns
@@ -632,7 +664,7 @@ function modelLatency(db: DB, mw: Where, bucket: Bucket): DashTime["latency"] {
   // yields 119 plotted cells against a week's 36 — thinner, and honestly so, since the cells that
   // cannot support a percentile disappear instead of being drawn.
   const expr = bucketExpr(bucket, "s.started_at");
-  const lw = withModel(mw, "tn.model");
+  const lw = narrow(mw, "tn");
   const series = queryAll<LatencyRow>(
     db,
     `WITH lat AS MATERIALIZED (
@@ -713,7 +745,7 @@ function reviewLatency(db: DB, mw: Where): DashTime["review"] {
  * defensible one here, and tokens-per-line in particular is sign-inverted (see ADR-036).
  */
 export function dashboardAudit(db: DB, f: DashFilters, bucketParam?: string): DashAudit {
-  const w = sessionWhere(f);
+  const w = sessionWhere(db, f);
   const bucket = bucketOf(db, f, bucketParam);
   return {
     bucket,
@@ -733,7 +765,7 @@ export function dashboardAudit(db: DB, f: DashFilters, bucketParam?: string): Da
  * comparable within a time window, because older models ran older sessions on different work.
  */
 function editReliability(db: DB, w: Where): DashAudit["edit_reliability"] {
-  const ew = withModel(w, "e.model");
+  const ew = narrow(w, "e");
   return queryAll<DashAudit["edit_reliability"][number]>(
     db,
     `SELECT COALESCE(${canonModelSql("e.model")}, '(unknown)') model, COUNT(*) calls,
@@ -756,7 +788,7 @@ function editReliability(db: DB, w: Where): DashAudit["edit_reliability"] {
  * call over every tool call — a much larger denominator.
  */
 function planRejections(db: DB, mw: Where, bucket: Bucket): DashAudit["plan_rejections"] {
-  const ew = withModel(mw, "e.model");
+  const ew = narrow(mw, "e");
   const rejected = (tool: string) =>
     `SUM(CASE WHEN tc.tool_name = '${tool}' AND tc.error_type = 'user-rejected' THEN 1 ELSE 0 END)`;
   const calls = (tool: string) => `SUM(CASE WHEN tc.tool_name = '${tool}' THEN 1 ELSE 0 END)`;
@@ -785,7 +817,7 @@ const REWORK_BANDS = ["1", "2-3", "4-6", "7-12", "13+"] as const;
  * more, which is not an efficiency effect.
  */
 function fileRework(db: DB, w: Where): DashAudit["file_rework"] {
-  const ew = withModel(w, "e.model");
+  const ew = narrow(w, "e");
   const rows = queryAll<DashAudit["file_rework"][number]>(
     db,
     `WITH pairs AS (
@@ -814,7 +846,7 @@ function fileRework(db: DB, w: Where): DashAudit["file_rework"] {
  * honest time is available. `bucketExpr` takes a column parameter for this reason.
  */
 function findingsOverTime(db: DB, w: Where, bucket: Bucket): DashAudit["findings_over_time"] {
-  const ew = withModel(w, "e.model");
+  const ew = narrow(w, "e");
   const sev = (s: string) => `SUM(CASE WHEN f.severity = '${s}' THEN 1 ELSE 0 END) ${s}`;
   return queryAll<DashAudit["findings_over_time"][number]>(
     db,

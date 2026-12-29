@@ -73,6 +73,14 @@ export function canonModelSql(col: string): string {
       THEN substr(${col}, 1, length(${col}) - 9) ELSE ${col} END`;
 }
 
+/** Whether the store has the `effort` columns (schema v22, ADR-045). All three arrived together. */
+export function hasEffort(db: DB): boolean {
+  return !!db.prepare("SELECT 1 FROM pragma_table_info('token_usage') WHERE name = 'effort'").get();
+}
+
+/** What a row with no recorded effort is called, in the filter and the UI. */
+export const UNKNOWN_EFFORT = "unknown";
+
 /** The subagent-meta LEFT JOIN, present only when the `session_meta` table exists (pre-ingest DBs). */
 export function metaJoin(hasMeta: boolean): string {
   return hasMeta ? "LEFT JOIN session_meta sm ON sm.session_id = s.id" : "";

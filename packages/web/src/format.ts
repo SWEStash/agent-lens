@@ -106,3 +106,15 @@ export function sessionLabel(title: string | null | undefined, id: string): stri
 
 /** The hover on a session title derived from its first prompt, because the agent recorded none. */
 export const DERIVED_TITLE_TIP = "No title recorded; named from the first prompt";
+
+/**
+ * The effort these turns ran at (ADR-045): "high effort", "high, low effort", or "unknown effort" when
+ * a model answered but none was recorded. Null when no model answered, or when an older server or
+ * snapshot does not send the field.
+ */
+export function effortLabel(turns: Array<{ model: string | null; effort?: string | null }>): string | null {
+  const answered = turns.filter((t) => t.effort !== undefined && (t.effort || (t.model && t.model !== "<synthetic>")));
+  if (!answered.length) return null;
+  const known = [...new Set(answered.flatMap((t) => (t.effort ? [t.effort] : [])))];
+  return `${known.length ? known.join(", ") : "unknown"} effort`;
+}

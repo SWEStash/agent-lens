@@ -3,7 +3,7 @@
  * barrel re-exports the same public surface it always had, so importers keep `./db.js`.
  */
 export { type DB, openReadonly, schemaStatus, lastIngested, safeJson } from "./db/common.js";
-export { listSources, listProjects, listModels } from "./db/lookups.js";
+export { listSources, listProjects, listModels, listEfforts } from "./db/lookups.js";
 export { SESSION_SORTS, type SessionFilters, listSessions } from "./db/sessions.js";
 export { getSession, sessionLocation } from "./db/session-detail.js";
 export { getWorkflow } from "./db/workflows.js";

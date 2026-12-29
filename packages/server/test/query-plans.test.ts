@@ -35,6 +35,8 @@ const AGGREGATES = {
 const FILTERS: Record<string, DashFilters> = {
   all: {},
   model: { models: ["claude-opus-4-8"] },
+  effort: { efforts: ["high", "unknown"] },
+  "model+effort": { models: ["claude-opus-4-8"], efforts: ["high"] },
   "source+range": { source: "work", from: "2026-06-01", to: "2026-08-31" },
 };
 

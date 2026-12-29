@@ -36,9 +36,13 @@ const toolResText = (id, t, tuid, text, extra = {}) => u(id, { type: "user", tim
 const iso = (date, hh = 10, mm = 0) => `${date}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00.000Z`;
 const addMin = (isoStr, m) => new Date(Date.parse(isoStr) + m * 60000).toISOString();
 
+/** The effort a rich session's replies record (ADR-045). Haiku records none, so the demo shows "unknown" too. */
+const EFFORT = { [OPUS]: "high", [FABLE]: "xhigh", [SONNET]: "medium" };
+const effortOf = (effort) => (effort ? { effort, perTurnEffort: effort } : {});
+
 /**
  * Compact factory for a rich, readable multi-turn demo session. `turns` is a list of
- * { ask, say?, tools?: [{ name, input, result?, extra? }], usage, model?, branch? }. Timestamps step
+ * { ask, say?, tools?: [{ name, input, result?, extra? }], usage, model?, effort?, branch? }. Timestamps step
  * forward from `startIso`; tokens come from each turn's `usage` (use big cache-read values for weight).
  * Emits the assistant text + tool_use blocks and the matching tool_result events, so every session
  * browses as a real conversation — no "[redacted]", no real data.
@@ -58,7 +62,7 @@ function richSession(id, proj, cwd, model, startIso, turns, gapMin = 0) {
       content.push({ type: "tool_use", id: tuid, name: tool.name, input: tool.input });
       results.push({ tuid, result: tool.result ?? "(result)", extra: tool.extra });
     });
-    lines.push(u(`${id}-a${ti}`, { type: "assistant", timestamp: tick(2), message: { role: "assistant", id: `msg_${id}_${ti}`, model: turn.model || model, content, usage: turn.usage } }));
+    lines.push(u(`${id}-a${ti}`, { type: "assistant", timestamp: tick(2), message: { role: "assistant", id: `msg_${id}_${ti}`, model: turn.model || model, content, usage: turn.usage }, ...effortOf(turn.effort ?? EFFORT[turn.model || model]) }));
     for (const r of results) lines.push(u(`${id}-r${ti}-${r.tuid}`, { type: "user", timestamp: tick(1), message: { role: "user", content: [{ type: "tool_result", tool_use_id: r.tuid, content: r.result }] }, ...(r.extra ? { toolUseResult: r.extra } : {}) }));
     clock = addMin(clock, gapMin); // widen inter-turn gap so long sessions read as long-running
     ti++;

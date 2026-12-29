@@ -10,7 +10,7 @@ import fastifyStatic from "@fastify/static";
 import type { ApiError } from "@agent-lens/contracts";
 import { resolveVersion } from "@agent-lens/core";
 import { renderSessionExport, parseRedactionLevel } from "./export.js";
-import { type DB, lastIngested, schemaStatus, listSources, listProjects, listModels, listSessions, getSession, sessionLocation, getWorkflow, listSkills, getSkill, listFindings, openFindingIds, securitySummary, listFiles, getFileTimeline, safeJson, SESSION_SORTS, FILE_SORTS, FINDING_SORTS, FINDING_STATUSES, FINDING_APPROVALS } from "./db.js";
+import { type DB, lastIngested, schemaStatus, listSources, listProjects, listModels, listEfforts, listSessions, getSession, sessionLocation, getWorkflow, listSkills, getSkill, listFindings, openFindingIds, securitySummary, listFiles, getFileTimeline, safeJson, SESSION_SORTS, FILE_SORTS, FINDING_SORTS, FINDING_STATUSES, FINDING_APPROVALS } from "./db.js";
 import { dashboardOverview, dashboardTimeseries, dashboardBreakdowns, dashboardTime, dashboardAudit, type DashFilters } from "./dashboard.js";
 import { writeBlocked, runRefresh, LOOPBACK_HOSTS } from "./refresh.js";
 import { openTriage, dismiss, reopen, muteRule, unmute, listMutes, MUTE_SCOPES, type TriageDB } from "./triage.js";
@@ -150,14 +150,16 @@ export async function createApp(db: DB, opts: CreateAppOpts = {}): Promise<Fasti
   app.get("/api/sources", async () => listSources(db));
   app.get("/api/projects", async () => listProjects(db));
   app.get("/api/models", async () => listModels(db));
+  app.get("/api/efforts", async () => listEfforts(db));
 
-  // Dashboard aggregates. All read-only; filters: source, from, to, models.
-  // `models` is a comma-joined include-list (same convention as severity/error_type below). Absent
-  // means no model predicate at all, which is what the client sends when every model is ticked.
+  // Dashboard aggregates. All read-only; filters: source, from, to, models, efforts.
+  // `models` and `efforts` are comma-joined include-lists (same convention as severity/error_type
+  // below). Absent means no predicate at all, which is what the client sends when everything is ticked.
   // They only change when an ingest commits, so each answer is kept until then, keyed on the URL.
+  const list = (v?: string) => v?.split(",").filter(Boolean);
   const dashFilters = (req: FastifyRequest): DashFilters => {
     const q = req.query as Record<string, string>;
-    return { source: q.source, from: q.from, to: q.to, models: q.models?.split(",").filter(Boolean) };
+    return { source: q.source, from: q.from, to: q.to, models: list(q.models), efforts: list(q.efforts) };
   };
   const cached = dataVersionCache(db);
   app.get("/api/dashboard/overview", async (req) => cached(req.url, () => dashboardOverview(db, dashFilters(req))));

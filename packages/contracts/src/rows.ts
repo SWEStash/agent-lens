@@ -64,6 +64,8 @@ export interface TurnRow {
   user_event_uuid: string | null;
   prompt_preview: string | null;
   model: string | null;
+  /** The effort setting, verbatim (schema v22, ADR-045). Null = not recorded; absent on an older store. */
+  effort?: string | null;
   started_at: string | null;
   ended_at: string | null;
   duration_ms: number | null;
@@ -79,6 +81,8 @@ export interface EventRow {
   role: string | null;
   timestamp: string | null;
   model: string | null;
+  /** The effort setting, verbatim (ADR-045). Null = not recorded. */
+  effort: string | null;
   is_sidechain: number;
   is_meta: number;
   text: string | null;
@@ -93,6 +97,8 @@ export interface TokenUsageRow {
   turn_id: string | null;
   message_id: string | null;
   model: string | null;
+  /** The effort setting, verbatim (ADR-045). Null = not recorded. */
+  effort: string | null;
   input_tokens: number;
   output_tokens: number;
   cache_creation_input_tokens: number;

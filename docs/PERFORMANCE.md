@@ -4,9 +4,9 @@ How the read path is measured, what it measured last, and what keeps it from reg
 
 ## Two guards
 
-- **`scripts/bench.mjs`** is the timing half. It times every dashboard aggregate under three filter
-  shapes (none, one model, last 30 days), plus the heaviest non-dashboard reads, against your real
-  store or a seeded synthetic one. It can save the result as a JSON baseline and diff a later run
+- **`scripts/bench.mjs`** is the timing half. It times every dashboard aggregate under four filter
+  shapes (none, one model, one effort, last 30 days), plus the heaviest non-dashboard reads, against
+  your real store or a seeded synthetic one. It can save the result as a JSON baseline and diff a later run
   against it. It runs locally only, because timings on a shared CI runner are too noisy to gate on.
 - **`packages/server/test/query-plans.test.ts`** is the CI half. Every statement a dashboard
   aggregate runs, under each filter shape, must read `events` and `tool_calls` only through a
@@ -39,8 +39,8 @@ columns it needs, pays one random page read per row. With the pages cached that 
 After the page cache has been dropped (memory pressure, a reboot, an ingest churning the cache)
 it reads close to the whole 1.7 GB table.
 
-The dashboard joins `events` only for `timestamp` and `model`, and `tool_calls` only for a few short
-columns. The covering indexes in `schema.ts` carry exactly those columns. Ingest runs `ANALYZE`
+The dashboard joins `events` only for `timestamp`, `model`, and `effort`, and `tool_calls` only for a
+few short columns. The covering indexes in `schema.ts` carry exactly those columns. Ingest runs `ANALYZE`
 (`ANALYZE_SQL`) after each pass because without statistics the planner resolves the join through
 the primary-key index and reads the row anyway.
 

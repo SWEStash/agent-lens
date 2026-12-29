@@ -200,6 +200,7 @@ export class Redactor {
     if (typeof rec.sessionId === "string") this.sessionId = rec.sessionId;
     // Structural / metric-bearing scalars kept verbatim.
     for (const k of ["uuid", "parentUuid", "type", "timestamp", "isSidechain", "isMeta", "agentId", "userType", "version"]) if (k in rec) out[k] = rec[k];
+    for (const k of ["effort", "perTurnEffort"]) if (typeof rec[k] === "string") out[k] = rec[k];
     if (typeof rec.cwd === "string") out.cwd = this.path(rec.cwd);
     if (typeof rec.gitBranch === "string") out.gitBranch = this.ident("branch", rec.gitBranch);
     if (typeof rec.slug === "string") out.slug = this.ident("slug", rec.slug);

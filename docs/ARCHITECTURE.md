@@ -186,3 +186,4 @@ erDiagram
 | [042](decisions/ADR-042-cli-read-surface.md) | The CLI answers questions from the store through the server's queries; JSON is the API contract; the terminal browser is our own module |
 | [043](decisions/ADR-043-worktree-sessions-fold-into-their-repository.md) | A session run in a git worktree belongs to the worktree's repository; the worktree is a chip on the session |
 | [044](decisions/ADR-044-configured-project-folders.md) | A config key maps a folder to the project its sessions belong to, for separate clones |
+| [045](decisions/ADR-045-effort-per-reply.md) | Each reply's effort setting is stored where its model is, and the dashboard filters by it the same way; missing is a selectable "unknown" |

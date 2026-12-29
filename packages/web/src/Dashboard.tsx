@@ -29,6 +29,8 @@ export default function Dashboard() {
   // dashboard filter it would be a choice that changes no total — dropped here rather than from
   // /api/models, which the sessions list filters on for real (ADR-035).
   const models = useLookup<string[]>("/models", []).filter((m) => m !== "<synthetic>");
+  // Empty on a store that predates the field; the control is then not offered (ADR-045).
+  const efforts = useLookup<string[]>("/efforts", []);
   // Security summary is global (not source/date filtered), so fetch it once on mount like sources.
   const security = useLookup<SecuritySummary | null>("/security/summary", null);
   const expand = useExpanded();
@@ -44,7 +46,10 @@ export default function Dashboard() {
   // written only while the selection is a genuine narrowing, and read back as "all" when absent.
   const pickedModels = get("models").split(",").filter(Boolean);
   const selectedModels = pickedModels.length ? pickedModels : models;
-  const qs = pick(["source", "from", "to", "bucket", "models"]);
+  // Same rule for efforts.
+  const pickedEfforts = get("efforts").split(",").filter(Boolean);
+  const selectedEfforts = pickedEfforts.length ? pickedEfforts : efforts;
+  const qs = pick(["source", "from", "to", "bucket", "models", "efforts"]);
   const s = qs.toString() ? "?" + qs.toString() : "";
   const { data: dash, loading, error } = useAsync(
     () =>
@@ -96,6 +101,21 @@ export default function Dashboard() {
               : "Applies to every chart. Spend, turns and tool calls filter on the model that produced them; anything counted per session counts sessions that used one of these."
           }
         />
+        {efforts.length > 0 && (
+          <MultiSelect
+            label="Effort"
+            options={efforts.map((e) => ({ value: e, label: e }))}
+            selected={selectedEfforts}
+            onChange={(next) => setParam({ efforts: next.length === efforts.length ? "" : next.join(",") })}
+            reset={{ label: "select all", to: efforts }}
+            disabled={SNAPSHOT}
+            tip={
+              SNAPSHOT
+                ? "The exported demo serves one pre-computed view, so filters do not apply to it."
+                : "The effort setting each reply ran at. Applies to every chart the way the model filter does. Unknown is everything that recorded none, such as sessions from older Claude Code versions."
+            }
+          />
+        )}
         <label className="ctl">
           from <DateInput value={get("from")} onChange={(v) => setParam({ from: v })} />
         </label>

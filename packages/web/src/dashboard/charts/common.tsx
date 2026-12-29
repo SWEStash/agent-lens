@@ -163,15 +163,15 @@ export function SegToggle<T extends string>({ options, value, onChange }: { opti
   );
 }
 
-/** The guide paragraph every session-counting chart carries: under a model filter it counts whole
+/** The guide paragraph every session-counting chart carries: under a model or effort filter it counts whole
  *  sessions, so its total moves differently from the token charts'. */
 export function SessionGrainNote() {
   return (
     <p>
-      <strong>Under a model filter this counts whole sessions, not model-attributable rows.</strong> A
-      session has no single model, so it is counted here whenever it used any model you ticked — including
+      <strong>Under a model or effort filter this counts whole sessions, not the matching rows.</strong> A
+      session can use several of each, so it is counted here whenever it used any you ticked — including
       the work it did with the others. That is why a session count and a token total move by different
-      amounts when you untick a model.
+      amounts when you untick one.
     </p>
   );
 }

@@ -107,6 +107,13 @@ describe("committed corpus represents every pipeline scenario", () => {
     expect(one("SELECT COUNT(*) n FROM session_prs WHERE url IS NOT NULL AND session_id NOT LIKE 'sc-%'").n).toBe(0);
   });
 
+  it("records effort on replies that carry it, and leaves the rest unrecorded (ADR-045)", () => {
+    expect(one("SELECT COUNT(*) n FROM turns WHERE session_id LIKE 'rs-%' AND effort IS NOT NULL").n).toBeGreaterThan(0);
+    expect(one("SELECT COUNT(*) n FROM turns WHERE session_id = 'sc-plain-0001' AND effort IS NOT NULL").n).toBe(0);
+    // One response has one effort, so its usage row and its event never disagree.
+    expect(one("SELECT COUNT(*) n FROM token_usage t JOIN events e ON e.uuid = t.event_uuid WHERE t.effort IS NOT e.effort").n).toBe(0);
+  });
+
   it("session counts: 52 total, 43 main, 9 subagent", () => {
     expect(one("SELECT COUNT(*) n FROM sessions").n).toBe(52);
     expect(one("SELECT COUNT(*) n FROM sessions WHERE is_sidechain=0").n).toBe(43);

@@ -79,6 +79,7 @@ export class ExampleStubAdapter implements SourceAdapter {
         role: typeof r.role === "string" ? r.role : null,
         timestamp: typeof r.ts === "string" ? r.ts : null,
         model: typeof r.model === "string" ? r.model : null,
+        effort: null,
         is_sidechain: 0,
         is_meta: 0,
         text: typeof r.text === "string" ? r.text.trim() || null : null,
@@ -97,6 +98,7 @@ export class ExampleStubAdapter implements SourceAdapter {
         turn_id: null,
         message_id: null, // this agent has no response-id grain — dedup falls back to event_uuid
         model: typeof r.model === "string" ? r.model : null,
+        effort: null,
         input_tokens: Number(u.prompt) || 0,
         output_tokens: Number(u.completion) || 0,
         cache_creation_input_tokens: 0, // this agent has no cache accounting — still fits the row

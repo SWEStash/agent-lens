@@ -179,7 +179,7 @@ function isTurnStart(e: { type: string; is_meta: number; text: string | null }):
 }
 
 /** The events columns buildTurns reads. */
-type TurnEventRow = { uuid: string; seq: number | null; type: string; is_sidechain: number; is_meta: number; timestamp: string | null; model: string | null; text: string | null };
+type TurnEventRow = { uuid: string; seq: number | null; type: string; is_sidechain: number; is_meta: number; timestamp: string | null; model: string | null; effort: string | null; text: string | null };
 
 /** Group a session's events into turns and return the turns + a uuid→turn_id map. */
 export function buildTurns(
@@ -210,6 +210,7 @@ export function buildTurns(
         user_event_uuid: e.uuid,
         prompt_preview: preview(e.text!),
         model: null,
+        effort: null,
         started_at: e.timestamp,
         ended_at: e.timestamp,
         duration_ms: null,
@@ -220,6 +221,7 @@ export function buildTurns(
     if (cur) {
       eventTurn.set(e.uuid, cur.id);
       if (e.model) cur.model = e.model;
+      if (e.effort) cur.effort = e.effort;
       if (e.timestamp && (!cur.ended_at || e.timestamp > cur.ended_at)) cur.ended_at = e.timestamp;
     }
   }
@@ -291,11 +293,11 @@ function expandDirtyScope(db: DB, dirty: Set<string>): void {
  * scope so a changed/removed body can't leave a stale link. */
 function rebuildTurns(db: DB, scope: Scope, sessionIds: Array<{ id: string }>): void {
   const selEvents = db.prepare(
-    "SELECT uuid, seq, type, is_sidechain, is_meta, timestamp, model, text, turn_id FROM events WHERE session_id = ?",
+    "SELECT uuid, seq, type, is_sidechain, is_meta, timestamp, model, effort, text, turn_id FROM events WHERE session_id = ?",
   );
   const insTurn = db.prepare(
-    `INSERT INTO turns (id, session_id, seq, user_event_uuid, prompt_preview, model, started_at, ended_at, duration_ms)
-     VALUES (@id, @session_id, @seq, @user_event_uuid, @prompt_preview, @model, @started_at, @ended_at, @duration_ms)`,
+    `INSERT INTO turns (id, session_id, seq, user_event_uuid, prompt_preview, model, effort, started_at, ended_at, duration_ms)
+     VALUES (@id, @session_id, @seq, @user_event_uuid, @prompt_preview, @model, @effort, @started_at, @ended_at, @duration_ms)`,
   );
   const updEventTurn = db.prepare("UPDATE events SET turn_id = ? WHERE uuid = ?");
   const updPromptTitle = db.prepare("UPDATE sessions SET prompt_title = ? WHERE id = ? AND prompt_title IS NOT ?");
@@ -647,16 +649,16 @@ export function prepareStatements(db: DB): IngestStatements {
          events_ingested=excluded.events_ingested, ingested_at=excluded.ingested_at`,
     ),
     insEvent: db.prepare(
-      `INSERT INTO events (uuid, session_id, turn_id, parent_uuid, seq, type, role, timestamp, model, is_sidechain, is_meta, text, thinking, raw_json, source_file)
-       VALUES (@uuid, @session_id, @turn_id, @parent_uuid, @seq, @type, @role, @timestamp, @model, @is_sidechain, @is_meta, @text, @thinking, @raw_json, @source_file)
+      `INSERT INTO events (uuid, session_id, turn_id, parent_uuid, seq, type, role, timestamp, model, effort, is_sidechain, is_meta, text, thinking, raw_json, source_file)
+       VALUES (@uuid, @session_id, @turn_id, @parent_uuid, @seq, @type, @role, @timestamp, @model, @effort, @is_sidechain, @is_meta, @text, @thinking, @raw_json, @source_file)
        ON CONFLICT(uuid) DO NOTHING`,
     ),
     insTokens: db.prepare(
       // Bare ON CONFLICT (no target) so the insert is skipped on EITHER the event_uuid PK or the
       // unique message_id index — the latter collapses a response's repeated per-content-block
       // usage lines into a single row, and keeps a copy in another session from charging it again.
-      `INSERT INTO token_usage (event_uuid, session_id, turn_id, message_id, model, input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens, service_tier)
-       VALUES (@event_uuid, @session_id, @turn_id, @message_id, @model, @input_tokens, @output_tokens, @cache_creation_input_tokens, @cache_read_input_tokens, @service_tier)
+      `INSERT INTO token_usage (event_uuid, session_id, turn_id, message_id, model, effort, input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens, service_tier)
+       VALUES (@event_uuid, @session_id, @turn_id, @message_id, @model, @effort, @input_tokens, @output_tokens, @cache_creation_input_tokens, @cache_read_input_tokens, @service_tier)
        ON CONFLICT DO NOTHING`,
     ),
     insTool: db.prepare(

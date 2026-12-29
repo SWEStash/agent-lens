@@ -91,6 +91,7 @@ async function main() {
   writeSnap("sources.json", await getJson("/api/sources"));
   writeSnap("projects.json", await getJson("/api/projects"));
   writeSnap("models.json", await getJson("/api/models"));
+  writeSnap("efforts.json", await getJson("/api/efforts"));
   writeSnap("dashboard/overview.json", await getJson("/api/dashboard/overview"));
   writeSnap("dashboard/timeseries.json", await getJson("/api/dashboard/timeseries"));
   writeSnap("dashboard/breakdowns.json", await getJson("/api/dashboard/breakdowns"));
